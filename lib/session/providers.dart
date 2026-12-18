@@ -43,6 +43,8 @@ import '../speech/model_manager.dart';
 import 'meeting_session_controller.dart';
 import 'minutes_engines.dart';
 import 'post_processor.dart';
+import '../features/speaker_separation/speaker_separation_settings.dart'
+    show speakerSeparationStoreProvider;
 
 export '../audio/audio_capture_service.dart' show audioCaptureServiceProvider;
 export '../data/repositories.dart'
@@ -353,6 +355,8 @@ final sessionEnginesFactoryProvider = Provider<SessionEnginesFactory>((ref) {
       speakers: speakers,
       upcoming: ref.read(upcomingMeetingSetupProvider),
     ),
+    preferredSpeakerModel: () async =>
+        (await ref.read(speakerSeparationStoreProvider).load()).speakerModelId,
   );
 });
 
@@ -436,6 +440,13 @@ final postProcessorProvider = Provider<PostProcessor>((ref) {
     callHintOf: (id) => ref.read(phoneCallLogStoreProvider).minutesHint(id),
     segmentVoiceDevicesOf: (id) =>
         ref.read(phoneCallLogStoreProvider).segmentVoiceDevices(id),
+    // v1.2.1: per-model calibration, per-meeting speaker count, guards
+    // against blended voiceprints (lib/diarization/speaker_count.dart).
+    adaptiveDiarization: true,
+    preferredSpeakerModel: () async =>
+        (await ref.read(speakerSeparationStoreProvider).load()).speakerModelId,
+    speakerCountHintOf: (id) =>
+        ref.read(speakerSeparationStoreProvider).speakerHint(id),
   );
 });
 

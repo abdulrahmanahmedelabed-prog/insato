@@ -596,8 +596,11 @@ class GeminiClient {
     required Map<String, dynamic> schema,
     GeminiSchemaMode mode = GeminiSchemaMode.jsonSchema,
     String? continuationToken,
+    List<Map<String, dynamic>> mediaParts = const [],
+    Map<String, dynamic> extraConfig = const {},
   }) {
     final config = <String, dynamic>{
+      ...extraConfig,
       'responseMimeType': 'application/json',
       if (mode == GeminiSchemaMode.jsonSchema) 'responseJsonSchema': schema,
       if (mode == GeminiSchemaMode.openApiSchema)
@@ -619,7 +622,10 @@ class GeminiClient {
       'contents': [
         {
           'role': 'user',
+          // Media (an audio clip, a public YouTube video) comes before the
+          // text, as the Gemini docs recommend.
           'parts': [
+            ...mediaParts,
             {'text': user},
           ],
         },
@@ -674,6 +680,8 @@ class GeminiClient {
     required Map<String, dynamic> schema,
     void Function(int receivedChars)? onDelta,
     void Function(GeminiPhase phase, int attempt, Duration? wait)? onPhase,
+    List<Map<String, dynamic>> mediaParts = const [],
+    Map<String, dynamic> extraConfig = const {},
   }) async {
     _checkKey();
     _checkGate();
@@ -689,6 +697,8 @@ class GeminiClient {
           schema,
           onDelta,
           (p) => onPhase?.call(p, attempt, null),
+          mediaParts,
+          extraConfig,
         );
         return r;
       } on _SchemaRejected catch (e) {
@@ -745,8 +755,10 @@ class GeminiClient {
     String user,
     Map<String, dynamic> schema,
     void Function(int)? onDelta,
-    void Function(GeminiPhase) phase,
-  ) async {
+    void Function(GeminiPhase) phase, [
+    List<Map<String, dynamic>> mediaParts = const [],
+    Map<String, dynamic> extraConfig = const {},
+  ]) async {
     final text = StringBuffer();
     String? token;
     var usage = const GeminiUsage();
@@ -758,6 +770,8 @@ class GeminiClient {
           schema: schema,
           mode: _mode,
           continuationToken: token,
+          mediaParts: mediaParts,
+          extraConfig: extraConfig,
         ),
       );
       final base = text.length;

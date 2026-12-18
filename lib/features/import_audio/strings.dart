@@ -7,10 +7,11 @@ abstract final class IS {
 
   /// Action tooltip.
   static const String importTooltip =
-      'استيراد تسجيل صوتي (مكالمة أو مذكرة صوتية أو تسجيل اجتماع)';
+      'استيراد تسجيل صوتي أو فيديو (مكالمة أو مذكرة صوتية أو تسجيل اجتماع '
+      'أو مقطع مرئي يُستخرج صوته)';
 
   /// Label of the file chooser's type group.
-  static const String audioFiles = 'ملفات صوتية';
+  static const String audioFiles = 'ملفات صوتية ومرئية';
 
   /// Confirm dialog title.
   static const String confirmTitle = 'استيراد تسجيل';

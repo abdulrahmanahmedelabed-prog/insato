@@ -6,9 +6,11 @@
 
 import 'dart:typed_data';
 
+import 'content_type.dart';
 import 'models_v11.dart';
 import 'models_v12.dart';
 
+export 'content_type.dart';
 export 'models_v11.dart';
 export 'models_v12.dart';
 
@@ -255,6 +257,7 @@ class Meeting {
     this.errorMessage,
     this.context = MeetingContext.empty,
     this.inputDevice,
+    this.sourceUrl,
   });
 
   final String id;
@@ -274,6 +277,13 @@ class Meeting {
   /// v1.1 (F18): input device used for the recording (null = default).
   final String? inputDevice;
 
+  /// v1.2.1: public link the recording came from (YouTube video, media
+  /// URL), or null.
+  final String? sourceUrl;
+
+  /// The effective content type ([MeetingContext.contentType]).
+  ContentType get type => ContentType.effective(context.contentType);
+
   Meeting copyWith({
     String? title,
     MeetingStatus? status,
@@ -284,6 +294,7 @@ class Meeting {
     bool clearError = false,
     MeetingContext? context,
     String? inputDevice,
+    String? sourceUrl,
   }) {
     return Meeting(
       id: id,
@@ -296,6 +307,7 @@ class Meeting {
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       context: context ?? this.context,
       inputDevice: inputDevice ?? this.inputDevice,
+      sourceUrl: sourceUrl ?? this.sourceUrl,
     );
   }
 }
@@ -436,10 +448,24 @@ class Minutes {
     this.taskUpdates = const [],
     this.codes = MinutesCodes.empty,
     this.speakerNotes = const [],
+    this.contentType,
+    this.sections = const [],
   });
 
   final String title;
   final String summary;
+
+  /// v1.2.1: content type the output was written for (`ContentType.id`);
+  /// null = meeting minutes (every output before content types).
+  final String? contentType;
+
+  /// v1.2.1: type-specific sections of a non-meeting output (topics talked
+  /// about, chapters, Q&A…); empty for meeting minutes.
+  final List<ContentSection> sections;
+
+  /// True when this is a non-meeting output ([sections] carry the content).
+  bool get isContentOutput =>
+      contentType != null && !ContentType.effective(contentType).isMeeting;
   final List<String> attendees;
   final List<MinutesTopic> topics;
   final List<MinutesDecision> decisions;
@@ -486,6 +512,11 @@ class Minutes {
         'task_updates': taskUpdates.map((u) => u.toJson()).toList(),
         'codes': codes.toJson(),
         'speaker_notes': speakerNotes.map((n) => n.toJson()).toList(),
+        // Only non-meeting outputs carry these (meeting minutes keep the
+        // exact v1.2 shape, and so their approval hashes).
+        if (contentType != null) 'content_type': contentType,
+        if (sections.isNotEmpty)
+          'sections': sections.map((s) => s.toJson()).toList(),
       };
 
   /// Copy with replaced fields.
@@ -506,6 +537,8 @@ class Minutes {
     List<MinutesTaskUpdate>? taskUpdates,
     MinutesCodes? codes,
     List<MinutesSpeakerNote>? speakerNotes,
+    String? contentType,
+    List<ContentSection>? sections,
   }) {
     return Minutes(
       title: title ?? this.title,
@@ -524,6 +557,8 @@ class Minutes {
       taskUpdates: taskUpdates ?? this.taskUpdates,
       codes: codes ?? this.codes,
       speakerNotes: speakerNotes ?? this.speakerNotes,
+      contentType: contentType ?? this.contentType,
+      sections: sections ?? this.sections,
     );
   }
 
@@ -566,6 +601,10 @@ class Minutes {
       ],
       codes: MinutesCodes.fromJson(j['codes']),
       speakerNotes: objs(j['speaker_notes'], MinutesSpeakerNote.fromJson),
+      contentType: ContentType.tryParse(
+        j['content_type'] is String ? j['content_type'] as String : null,
+      )?.id,
+      sections: objs(j['sections'], ContentSection.fromJson),
     );
   }
 }

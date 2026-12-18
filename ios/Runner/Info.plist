@@ -41,6 +41,9 @@
 				<string>org.3gpp.adaptive-multi-rate-audio</string>
 				<string>public.3gpp</string>
 				<string>org.xiph.flac</string>
+				<string>public.movie</string>
+				<string>public.mpeg-4</string>
+				<string>com.apple.quicktime-movie</string>
 			</array>
 		</dict>
 		<dict>

@@ -15,6 +15,7 @@ import '../features/codes/codes_export.dart'
 import '../features/official/official_document.dart';
 import '../features/official/official_models.dart' show MinutesSignature;
 import '../features/official/official_outline.dart';
+import 'content_export.dart';
 import 'minutes_prompt.dart';
 
 /// Raw TrueType bytes of the fonts embedded in PDFs.
@@ -180,6 +181,14 @@ class ExportService {
     bool includeTranscript = false,
     OfficialDocument? official,
   }) {
+    if (minutes.isContentOutput) {
+      return contentMarkdown(
+        contentOutline(meeting, minutes),
+        transcript: includeTranscript
+            ? renderTranscript(segments, speakersById, includeLanguage: false)
+            : null,
+      );
+    }
     if (official != null) {
       return _officialMarkdown(
         official,
@@ -358,6 +367,14 @@ class ExportService {
     bool includeTranscript = false,
     OfficialDocument? official,
   }) {
+    if (minutes.isContentOutput) {
+      return contentPlainText(
+        contentOutline(meeting, minutes),
+        transcript: includeTranscript
+            ? renderTranscript(segments, speakersById, includeLanguage: false)
+            : null,
+      );
+    }
     if (official != null) {
       return _officialText(
         official,
@@ -794,6 +811,22 @@ class ExportService {
       ),
     );
 
+    if (minutes.isContentOutput) {
+      return _contentPdf(
+        contentOutline(meeting, minutes),
+        theme: theme,
+        base: base,
+        bold: bold,
+        h1: h1,
+        h2: h2,
+        small: small,
+        headerFill: headerFill,
+        rule: rule,
+        transcript: includeTranscript
+            ? renderTranscript(segments, speakersById, includeLanguage: false)
+            : null,
+      );
+    }
     final attendees = _attendees(minutes, speakersById, segments);
     final content = <pw.Widget>[
       // Title block (first page).
@@ -1026,6 +1059,140 @@ class ExportService {
           ),
         ),
         build: (context) => content,
+      ),
+    );
+    return doc.save();
+  }
+
+  /// PDF of a non-meeting output (v1.2.1 content types).
+  Future<Uint8List> _contentPdf(
+    List<ContentBlock> blocks, {
+    required pw.ThemeData theme,
+    required pw.TextStyle base,
+    required pw.TextStyle bold,
+    required pw.TextStyle h1,
+    required pw.TextStyle h2,
+    required pw.TextStyle small,
+    required PdfColor headerFill,
+    required PdfColor rule,
+    String? transcript,
+  }) async {
+    final widgets = <pw.Widget>[];
+    var title = '';
+    final meta = <pw.Widget>[];
+    String? kicker;
+    for (final block in blocks) {
+      switch (block) {
+        case ContentTitleBlock(kicker: final k, title: final t):
+          kicker = k;
+          title = t;
+        case ContentMetaBlock(:final label, :final value):
+          meta.add(
+            pw.RichText(
+              text: pw.TextSpan(
+                children: [
+                  pw.TextSpan(text: '$label: ', style: bold.copyWith(fontSize: 10)),
+                  pw.TextSpan(text: value, style: base.copyWith(fontSize: 10)),
+                ],
+              ),
+            ),
+          );
+        case ContentHeadingBlock(:final text):
+          widgets.add(
+            pw.Container(
+              margin: const pw.EdgeInsets.only(top: 14, bottom: 6),
+              padding: const pw.EdgeInsets.only(bottom: 3),
+              decoration: pw.BoxDecoration(
+                border: pw.Border(bottom: pw.BorderSide(color: rule, width: 1)),
+              ),
+              child: pw.Text(text, style: h2),
+            ),
+          );
+        case ContentParagraphBlock(:final text, :final muted):
+          widgets.add(
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(bottom: 6),
+              child: pw.Text(
+                text,
+                style: muted ? small : base,
+                textAlign: pw.TextAlign.justify,
+                overflow: pw.TextOverflow.span,
+              ),
+            ),
+          );
+        case ContentListBlock(:final items, :final numbered):
+          for (var i = 0; i < items.length; i++) {
+            widgets.add(
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(bottom: 4),
+                child: pw.Row(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.SizedBox(
+                      width: 22,
+                      child: pw.Text(numbered ? '${i + 1}.' : '•', style: bold),
+                    ),
+                    pw.Expanded(child: pw.Text(items[i], style: base)),
+                  ],
+                ),
+              ),
+            );
+          }
+      }
+    }
+    if (transcript != null && transcript.trim().isNotEmpty) {
+      widgets
+        ..add(pw.SizedBox(height: 12))
+        ..add(pw.Text('النص الكامل', style: h2));
+      for (final line in transcript.split('\n')) {
+        widgets.add(pw.Text(line, style: small.copyWith(fontSize: 9)));
+      }
+    }
+    final doc = pw.Document(
+      title: '${kicker ?? ''}: ${_oneLine(title)}',
+      author: appName,
+      creator: appName,
+    );
+    doc.addPage(
+      pw.MultiPage(
+        pageTheme: pw.PageTheme(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.fromLTRB(42, 36, 42, 36),
+          textDirection: pw.TextDirection.rtl,
+          theme: theme,
+        ),
+        maxPages: 5000,
+        footer: (context) => pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text(appName, style: small),
+            pw.Text(
+              'صفحة ${context.pageNumber} من ${context.pagesCount}',
+              style: small,
+            ),
+          ],
+        ),
+        build: (context) => [
+          pw.Container(
+            width: double.infinity,
+            padding: const pw.EdgeInsets.all(12),
+            decoration: pw.BoxDecoration(
+              color: headerFill,
+              borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(kicker ?? '', style: small.copyWith(fontSize: 11)),
+                pw.SizedBox(height: 2),
+                pw.Text(_oneLine(title), style: h1),
+                pw.SizedBox(height: 6),
+                ...meta,
+              ],
+            ),
+          ),
+          ...widgets,
+        ],
       ),
     );
     return doc.save();

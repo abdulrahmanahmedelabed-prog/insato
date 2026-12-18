@@ -241,6 +241,18 @@ width** so it uses a large Windows window well.
   updated from confirmed segments so they adapt to the new mic.
 
 ---
+## v1.2.1 — Field fixes and requests (owner, 2026-12)
+
+* **S — Speaker separation**: calibrated thresholds per embedding model,
+  per-recording speaker-count estimate (silhouette) or user hint, short
+  neighbours merged, stricter live rule, blended-voiceprint guard,
+  multilingual CAM++ option, Gemini speaker-count cross-check.
+* **T — Recording types**: seven types with their own outputs; meeting-only
+  features gated; stored (schema v7), editable, regenerate; exports and list
+  show the type; consent reminder for conversations.
+* **U — Link / video import**: video files, direct links, Drive / Dropbox /
+  OneDrive, YouTube via Gemini (no download), Android share of links.
+
 # v1.2 — Differentiators (approved: A, B, C, D)
 Goal: Insato becomes *the* app for official Arabic minutes. Scheduled after
 v1.1 is verified on real devices.

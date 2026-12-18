@@ -122,6 +122,25 @@
   «مستورد». تذكير: تختلف قوانين تسجيل المكالمات من بلد إلى آخر، فأبلغ
   المشاركين بالتسجيل.
 
+### الجديد في الإصدار 1.2.1
+
+* **فصل المتحدثين أدقّ:** عتبات معايَرة لكل نموذج بصمة، وتقدير عدد
+  المتحدثين في كل تسجيل (مقياس silhouette)، ودمج المقاطع القصيرة
+  المتجاورة قبل المقارنة، وقاعدة أشدّ لفتح متحدث جديد أثناء التسجيل،
+  وحماية من بصمة محفوظة تجمع أكثر من صوت. خيار «عدد المتحدثين» في صفحة
+  السياق، ونموذج بصمة متعدد اللغات (3D-Speaker CAM++) في الإعدادات،
+  و«التحقق من عدد المتحدثين عبر Gemini» من قائمة الاجتماع.
+* **نوع التسجيل:** اجتماع رسمي، اجتماع فريق، محادثة / سهرة وسمر، محاضرة /
+  درس، مقابلة، مكالمة، بودكاست / فيديو. لكل نوع ناتجه: محضر للاجتماعات،
+  وملخّص ودّي ومواضيع وطرائف للأحاديث، ومخطط وتعريفات للمحاضرات، وأسئلة
+  وأجوبة للمقابلات، وفصول واقتباسات للفيديو. يُقترح النوع من النص ويمكن
+  تغييره وإعادة الإنشاء؛ ميزات المحضر الرسمي والمهام والتناقضات للاجتماعات فقط.
+* **من رابط أو ملف فيديو:** «من رابط» بجانب «استيراد تسجيل»: روابط الملفات
+  المباشرة وروابط مشاركة Google Drive وDropbox وOneDrive تُنزَّل ثم تُفرَّغ؛
+  وفيديوهات يوتيوب العامة تُفرَّغ عبر Gemini دون تنزيلها. الاستيراد يقبل
+  ملفات الفيديو (mp4، mov، mkv، webm، avi…) ويقرأ صوتها فقط. على أندرويد
+  يمكن مشاركة رابط إلى التطبيق.
+
 ### روبوت الاجتماع (ويندوز)
 
 الصق رابط Google Meet أو Microsoft Teams أو Zoom أو Webex (أو معرّف اجتماع Zoom
@@ -420,6 +439,27 @@ language**, transcribes it, identifies speakers **by voice**, and writes
   service, no ffmpeg; processing runs in the background with progress and
   cancel, and the meeting carries an «مستورد» badge. Reminder: call
   recording laws vary — inform the participants.
+
+### New in 1.2.1
+
+* **Better speaker separation:** per-model calibrated thresholds, a
+  per-recording estimate of the number of speakers (silhouette), short
+  neighbouring segments merged before comparison, a stricter live
+  new-speaker rule, and a guard against a saved voiceprint that blends
+  several voices. Optional "number of speakers" on the context page, a
+  multilingual embedding model (3D-Speaker CAM++) in Settings, and
+  "check the number of speakers with Gemini" in the meeting menu.
+* **Recording type:** formal meeting, team meeting, conversation / social
+  evening, lecture, interview, call, podcast / video — each with its own
+  output and prompt (minutes; friendly summary, topics and highlights;
+  outline and definitions; Q&A; chapters and quotes). Suggested from the
+  transcript, editable, regenerated on change; official minutes, tasks and
+  consistency checks for meetings only.
+* **From a link or a video file:** "من رابط" next to "استيراد تسجيل":
+  direct media URLs and public Google Drive / Dropbox / OneDrive links are
+  downloaded and imported; public YouTube videos are transcribed by Gemini
+  (never downloaded). The import accepts video files (audio track only);
+  Android accepts links shared to the app.
 
 ### Meeting bot (Windows)
 

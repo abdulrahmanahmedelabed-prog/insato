@@ -14,6 +14,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/errors.dart';
 import '../../data/secure_settings.dart';
+import '../../features/speaker_separation/speaker_separation_widgets.dart'
+    show SpeakerModelTile;
 import '../../features/consistency/consistency.dart'
     show ConsistencyLiveSettingTile;
 import '../../features/context/glossary_screen.dart' show GlossaryScreen;
@@ -215,6 +217,7 @@ class SettingsScreen extends ConsumerWidget {
                 onChanged: (v) =>
                     _save(context, () => store.setMatchThreshold(v)),
               ),
+              const SpeakerModelTile(),
 
               // ---------------------------------------------------- Models
               const SectionHeader(S.sectionModels, icon: Icons.memory_rounded),

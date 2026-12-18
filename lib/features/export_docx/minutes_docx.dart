@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import '../../core/models.dart';
 import '../../core/time_format.dart';
+import '../../minutes/content_export.dart';
 import '../../minutes/export_service.dart';
 import '../../minutes/minutes_prompt.dart';
 import '../official/docx_template.dart';
@@ -78,6 +79,52 @@ class MinutesDocxComposer {
       s == null || s.trim().isEmpty ? XS.emptyCell : oneLine(s);
 
   /// Fills a [DocxBuilder] with the minutes.
+  /// Word layout of a non-meeting output (v1.2.1 content types).
+  DocxBuilder _composeContent(
+    Meeting meeting,
+    Minutes minutes, {
+    String? transcript,
+  }) {
+    final blocks = contentOutline(meeting, minutes);
+    final head = blocks.whereType<ContentTitleBlock>().first;
+    final d = DocxBuilder(
+      footerText: '${head.kicker}: ${head.title}',
+      pageLabel: XS.page,
+      ofLabel: XS.of,
+    );
+    for (final b in blocks) {
+      switch (b) {
+        case ContentTitleBlock(:final kicker, :final title):
+          d
+            ..subtitle(kicker)
+            ..title(title);
+        case ContentMetaBlock(:final label, :final value):
+          d.labelValue(label, value);
+        case ContentHeadingBlock(:final text):
+          d.heading(text);
+        case ContentParagraphBlock(:final text, :final muted):
+          if (muted) {
+            d.note(text);
+          } else {
+            d.paragraph(text);
+          }
+        case ContentListBlock(:final items, :final numbered):
+          if (numbered) {
+            d.numbered(items);
+          } else {
+            d.bullets(items);
+          }
+      }
+    }
+    if (transcript != null && transcript.trim().isNotEmpty) {
+      d.heading('النص الكامل');
+      for (final line in transcript.split('\n')) {
+        if (line.trim().isNotEmpty) d.paragraph(line, align: DocxAlign.start);
+      }
+    }
+    return d;
+  }
+
   DocxBuilder compose(
     Meeting meeting,
     Minutes minutes,
@@ -85,6 +132,15 @@ class MinutesDocxComposer {
     List<TranscriptSegment> segments = const [],
     bool includeTranscript = false,
   }) {
+    if (minutes.isContentOutput) {
+      return _composeContent(
+        meeting,
+        minutes,
+        transcript: includeTranscript
+            ? renderTranscript(segments, speakersById, includeLanguage: false)
+            : null,
+      );
+    }
     final d = DocxBuilder(
       footerText: '${XS.docKicker}: ${minutesTitle(meeting, minutes)}',
       pageLabel: XS.page,

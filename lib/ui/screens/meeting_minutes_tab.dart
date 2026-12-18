@@ -10,6 +10,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models.dart';
 import '../../features/consistency/consistency.dart'
     show SupersededResolutionsCard;
+import '../../features/content_types/content_type_widgets.dart'
+    show ContentTypeCard, VideoEvidenceChips, youtubeLinkOf;
 import '../../features/context/meeting_context_card.dart';
 import '../../features/evidence/evidence.dart' show EvidenceChips;
 import '../../features/live_call/widgets.dart' show LiveCallLogCard;
@@ -62,9 +64,13 @@ class MeetingMinutesTab extends ConsumerWidget {
     final otherJobRunning = job.isRunning && !minutesJob;
     final minutes = meeting.minutes;
 
+    final isMeeting = meeting.type.isMeeting;
+    final video = meeting.audioPath == null ? youtubeLinkOf(meeting) : null;
     final children = <Widget>[
-      OfficialSummaryCard(meeting: meeting),
-      SupersededResolutionsCard(meeting: meeting),
+      ContentTypeCard(meeting: meeting),
+      // Official minutes, votes and resolutions: meetings only.
+      if (isMeeting) OfficialSummaryCard(meeting: meeting),
+      if (isMeeting) SupersededResolutionsCard(meeting: meeting),
       MeetingContextCard(meeting: meeting),
       MultiDeviceLogCard(meetingId: meeting.id),
       PhoneCallMeetingCard(meetingId: meeting.id),
@@ -191,8 +197,9 @@ class MeetingMinutesTab extends ConsumerWidget {
         MinutesView(
           meeting: meeting,
           minutes: minutes,
-          evidenceBuilder: (ids) =>
-              EvidenceChips(meetingId: meeting.id, evidence: ids),
+          evidenceBuilder: (ids) => video != null
+              ? VideoEvidenceChips(meeting: meeting, link: video, evidence: ids)
+              : EvidenceChips(meetingId: meeting.id, evidence: ids),
         ),
       );
     } else if (!generating) {

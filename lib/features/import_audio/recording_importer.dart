@@ -47,7 +47,15 @@ class ImportRequest {
     this.title,
     this.viaShare = false,
     this.deleteSourceWhenDone = false,
+    this.context = MeetingContext.empty,
+    this.sourceUrl,
   }) : displayName = displayName ?? '';
+
+  /// Context of the new meeting (content type, speaker-count hint).
+  final MeetingContext context;
+
+  /// Link the file was downloaded from, remembered on the meeting.
+  final String? sourceUrl;
 
   /// Readable path of the file (a picker / share copy is fine).
   final String path;
@@ -234,6 +242,8 @@ class RecordingImporter {
           createdAt: recordedAt,
           status: MeetingStatus.processing,
           inputDevice: kImportedInputDevice,
+          context: request.context,
+          sourceUrl: request.sourceUrl,
         );
       } catch (_) {
         await _closeAudioQuietly(audio);

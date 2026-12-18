@@ -7,6 +7,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models.dart';
+import '../../features/content_types/content_type_widgets.dart'
+    show ContentOutputView;
 import '../../core/time_format.dart';
 import '../format.dart';
 import '../strings_ar.dart';
@@ -47,6 +49,15 @@ class MinutesView extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final m = minutes;
+    // v1.2.1: conversations, lectures, interviews, calls and videos have
+    // their own output.
+    if (m.isContentOutput) {
+      return ContentOutputView(
+        meeting: meeting,
+        minutes: m,
+        evidenceBuilder: evidenceBuilder,
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

@@ -187,6 +187,25 @@ abstract final class ModelCatalog {
     requiredFiles: ['*.onnx'],
   );
 
+  /// 3D-Speaker CAM++ (Chinese + English, 200k speakers): multilingual
+  /// alternative that separates voices better than the English-only
+  /// VoxCeleb models in mixed-language meetings. 192-dimensional; switching
+  /// models makes earlier voiceprints of the other model unusable until they
+  /// are learned again (see lib/diarization/speaker_calibration.dart).
+  static const ModelSpec campplusZhEn = ModelSpec(
+    id: '3dspeaker-campplus-zh-en',
+    displayNameAr: 'بصمة الصوت متعددة اللغات (3D-Speaker CAM++)',
+    descriptionAr:
+        'نموذج مدرَّب على أصوات أكثر من 200 ألف متحدث بلغات متعددة، '
+        'يفصل بين الأصوات المتقاربة أفضل في التسجيلات المختلطة.',
+    kind: ModelKind.speaker,
+    url: '$kSherpaReleaseBase/speaker-recongition-models/'
+        '3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx',
+    approxSizeMb: 28,
+    archive: false,
+    requiredFiles: ['*.onnx'],
+  );
+
   /// Every model, in display order.
   static const List<ModelSpec> all = [
     sileroVad,
@@ -194,6 +213,7 @@ abstract final class ModelCatalog {
     whisperMedium,
     whisperSmall,
     wespeakerResnet34,
+    campplusZhEn,
     eres2netBase,
   ];
 

@@ -42,6 +42,14 @@ void main() {
       expect(has('SEND', 'video/3gpp'), isTrue, reason: '3GP call recordings');
       expect(has('SEND_MULTIPLE', 'audio/*'), isTrue);
       expect(has('VIEW', 'audio/*'), isTrue);
+      // Videos (audio track) and shared links (link import).
+      expect(has('SEND', 'video/*'), isTrue);
+      expect(has('VIEW', 'video/*'), isTrue);
+      expect(has('SEND', 'text/plain'), isTrue);
+      final activity = _read('android/app/src/main/kotlin/app/insato/insato/'
+          'MainActivity.kt');
+      expect(activity, contains('"insato/shared_link"'));
+      expect(activity, contains('Intent.EXTRA_TEXT'));
       // Still the launcher activity, single top (onNewIntent for shares
       // while the app runs).
       expect(manifest, contains('android.intent.category.LAUNCHER'));

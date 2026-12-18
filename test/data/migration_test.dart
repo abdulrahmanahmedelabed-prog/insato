@@ -1,4 +1,4 @@
-// Schema migrations v1 (Insato 1.0) → v6 (Insato 1.2 D), verified against the
+// Schema migrations v1 (Insato 1.0) → v7 (Insato 1.2.1 content types), verified against the
 // drift schema snapshots in drift_schemas/ (regenerate the helpers with
 // `dart run drift_dev schema generate drift_schemas/ test/data/generated_migrations/`
 // after adding a schema version).
@@ -318,6 +318,67 @@ void main() {
     expect(await repo.forMeeting('m2'), isEmpty);
     expect(await repo.annotations('m1'), isEmpty);
     expect(await OfficialMinutesRepository(db).get('m1'), isNotNull);
+  });
+
+  test('v6 → v7 and v1–v5 → v7 produce exactly the v7 schema', () async {
+    for (final from in [1, 2, 3, 4, 5, 6]) {
+      final schema = await verifier.schemaAt(from);
+      final db = AppDatabase.forExecutor(schema.newConnection());
+      await verifier.migrateAndValidate(db, 7);
+      await db.close();
+    }
+  });
+
+  test('real v6 data survives v6 → v7 and content types are stored',
+      () async {
+    final schema = await verifier.schemaAt(6);
+    final raw = schema.rawDatabase;
+    seedV1(raw);
+    raw.execute(
+      'INSERT INTO meetings (id, title, created_at, duration_ms, status, '
+      'audio_path, minutes_json, error_message, agenda, expected_attendees, '
+      "template) VALUES ('m2', 'اجتماع رسمي', 1700000900000, 0, 'ready', "
+      "NULL, NULL, NULL, '[\"البند\"]', '[]', 'board')",
+    );
+    final db = AppDatabase.forExecutor(schema.newConnection());
+    addTearDown(db.close);
+    final repo = MeetingRepository(db);
+
+    // Existing meetings keep everything and read as meetings.
+    final m1 = (await repo.get('m1'))!;
+    expect(m1.minutes!.decisions.single.text, 'قرار');
+    expect(m1.context.contentType, isNull);
+    expect(m1.type, ContentType.teamMeeting);
+    expect(m1.sourceUrl, isNull);
+    final m2 = (await repo.get('m2'))!;
+    expect(m2.context.agenda, ['البند']);
+    expect(m2.context.template, 'board');
+    expect(m2.context.expectedSpeakers, isNull);
+
+    // The new columns work.
+    await repo.setContentType('m1', ContentType.conversation);
+    expect((await repo.get('m1'))!.type, ContentType.conversation);
+    await repo.updateContext(
+      'm2',
+      m2.context.copyWith(
+        contentType: ContentType.officialMeeting.id,
+        expectedSpeakers: 4,
+      ),
+    );
+    final m2b = (await repo.get('m2'))!;
+    expect(m2b.type, ContentType.officialMeeting);
+    expect(m2b.context.expectedSpeakers, 4);
+    expect(m2b.context.agenda, ['البند']);
+    final m3 = await repo.create(
+      title: 'فيديو',
+      sourceUrl: 'https://www.youtube.com/watch?v=abc',
+      context: const MeetingContext(contentType: 'media', expectedSpeakers: 0),
+    );
+    final m3b = (await repo.get(m3.id))!;
+    expect(m3b.sourceUrl, 'https://www.youtube.com/watch?v=abc');
+    expect(m3b.type, ContentType.media);
+    // Out-of-range hints are dropped.
+    expect(m3b.context.expectedSpeakers, isNull);
   });
 
   test('a fresh database is created at the current version', () async {

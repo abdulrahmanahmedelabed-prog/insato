@@ -324,6 +324,8 @@ void main() {
       await t.tap(find.byTooltip(CS.addAgendaItem));
       await t.pump();
       await t.ensureVisible(find.text(CS.addMeetingTerm));
+      // The page grew (content type, speaker count): let it scroll.
+      await settle(t);
       await t.tap(find.text(CS.addMeetingTerm));
       await settle(t);
       await t.enterText(field(CS.termLabel), 'Falcon');
@@ -377,6 +379,8 @@ void main() {
       await t.tap(find.byTooltip(CS.addAttendee));
       await t.pump();
       await t.ensureVisible(find.text(CS.addMeetingTerm));
+      // The page grew (content type, speaker count): let it scroll.
+      await settle(t);
       await t.tap(find.text(CS.addMeetingTerm));
       await settle(t);
       await t.enterText(field(CS.termLabel), 'Falcon');

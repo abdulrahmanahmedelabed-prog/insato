@@ -7,6 +7,9 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:insato/features/link_import/link_import_ui.dart'
+    show LinkImportDialog;
+import 'package:insato/features/link_import/strings.dart' show LS;
 import 'package:insato/features/import_audio/import_audio.dart';
 import 'package:insato/features/live_call/live_call_screens.dart';
 import 'package:insato/features/live_call/strings.dart';
@@ -74,6 +77,7 @@ class _Sources {
 /// Menu entry keys, in menu order.
 const List<String> _entryKeys = [
   'import',
+  'link',
   'meeting-package',
   'meeting-bot',
   'phone-call',
@@ -123,6 +127,7 @@ void main() {
       }
       for (final label in [
         IS.importTooltip,
+        LS.tooltip,
         PS.importTooltip,
         BotStrings.entryTooltip,
         PCS.menuTooltip,
@@ -139,6 +144,7 @@ void main() {
   // Each entry really starts its source.
   final Map<String, void Function(WidgetTester t, _Sources s)> opens = {
     'import': (t, s) => expect(s.audioPicks, 1),
+    'link': (t, s) => expect(find.byType(LinkImportDialog), findsOneWidget),
     'meeting-package': (t, s) => expect(s.files.picks, 1),
     'meeting-bot': (t, s) =>
         expect(find.byType(MeetingBotScreen), findsOneWidget),
@@ -174,6 +180,7 @@ void main() {
     expect(find.byTooltip(S.meetingSourcesMenu), findsNothing);
     for (final tooltip in [
       IS.importTooltip,
+      LS.tooltip,
       PS.importTooltip,
       BotStrings.entryTooltip,
       PCS.menuTooltip,

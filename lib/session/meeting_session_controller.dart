@@ -36,6 +36,7 @@ import '../core/time_format.dart';
 import '../data/repositories.dart';
 import '../data/secure_settings.dart';
 import '../diarization/channel_cue.dart';
+import '../diarization/speaker_calibration.dart';
 import '../diarization/speaker_tracker.dart';
 import '../diarization/vector_math.dart';
 import '../features/phone_call/phone_call_providers.dart'
@@ -531,8 +532,13 @@ class SessionEngines {
     required this.processor,
     required this.description,
     this.notices = const Stream<String>.empty(),
+    this.speakerModelId,
     this._onDispose,
   });
+
+  /// Catalogue id of the speaker embedding model in use (null: unknown, the
+  /// default calibration applies).
+  final String? speakerModelId;
 
   /// Arabic notices raised while the engines run (e.g. cloud transcription
   /// switched to the device after its free quota ran out); shown as the
@@ -588,8 +594,14 @@ abstract class SessionEnginesFactory {
 /// missing by the caller).
 String pickInstalledModelId(
   ModelKind kind,
-  bool Function(String modelId) isReady,
-) {
+  bool Function(String modelId) isReady, {
+  String? preferred,
+}) {
+  if (preferred != null &&
+      ModelCatalog.tryById(preferred)?.kind == kind &&
+      isReady(preferred)) {
+    return preferred;
+  }
   final recommended = ModelCatalog.recommendedFor(kind).id;
   if (isReady(recommended)) return recommended;
   for (final spec in ModelCatalog.ofKind(kind)) {
@@ -602,11 +614,16 @@ String pickInstalledModelId(
 /// Whisper model. An unknown Whisper id falls back to the recommended one.
 List<String> requiredModelIds(
   SessionEngineRequest request,
-  bool Function(String modelId) isReady,
-) {
+  bool Function(String modelId) isReady, {
+  String? preferredSpeakerModel,
+}) {
   final ids = <String>[
     ModelCatalog.sileroVad.id,
-    pickInstalledModelId(ModelKind.speaker, isReady),
+    pickInstalledModelId(
+      ModelKind.speaker,
+      isReady,
+      preferred: preferredSpeakerModel,
+    ),
   ];
   if (!request.usesCloudAsr) {
     final spec = ModelCatalog.tryById(request.whisperModelId);
@@ -632,7 +649,21 @@ class SherpaSessionEnginesFactory implements SessionEnginesFactory {
     required this._modelManager,
     required SecureSettings secureSettings,
     this._keyterms,
+    this._preferredSpeakerModel,
   }) : _secure = secureSettings;
+
+  /// The speaker embedding model chosen in Settings (null: automatic).
+  final Future<String?> Function()? _preferredSpeakerModel;
+
+  Future<String?> _safePreferredSpeaker() async {
+    final f = _preferredSpeakerModel;
+    if (f == null) return null;
+    try {
+      return await f();
+    } catch (_) {
+      return null;
+    }
+  }
 
   final Future<ModelManager> Function() _modelManager;
   final SecureSettings _secure;
@@ -651,12 +682,15 @@ class SherpaSessionEnginesFactory implements SessionEnginesFactory {
   @override
   Future<void> ensureReady(SessionEngineRequest request) async {
     final mm = await _modelManager();
-    var ids = requiredModelIds(request, mm.isReady);
+    final speaker = await _safePreferredSpeaker();
+    var ids = requiredModelIds(request, mm.isReady,
+        preferredSpeakerModel: speaker);
     var missing = ids.where((id) => !mm.isReady(id)).toList();
     if (missing.isNotEmpty) {
       // States may be stale (e.g. files restored); re-scan once.
       await mm.refresh();
-      ids = requiredModelIds(request, mm.isReady);
+      ids = requiredModelIds(request, mm.isReady,
+          preferredSpeakerModel: speaker);
       missing = ids.where((id) => !mm.isReady(id)).toList();
     }
     if (missing.isNotEmpty) {
@@ -683,7 +717,8 @@ class SherpaSessionEnginesFactory implements SessionEnginesFactory {
   Future<SessionEngines> create(SessionEngineRequest request) async {
     await ensureReady(request);
     final mm = await _modelManager();
-    final ids = requiredModelIds(request, mm.isReady);
+    final ids = requiredModelIds(request, mm.isReady,
+        preferredSpeakerModel: await _safePreferredSpeaker());
     final vadPath = await mm.filePath(ids[0]);
     final speakerPath = await mm.filePath(ids[1]);
     final whisper = request.usesCloudAsr ? null : await mm.whisperPaths(ids[2]);
@@ -754,6 +789,7 @@ class SherpaSessionEnginesFactory implements SessionEnginesFactory {
         processor: processor,
         description: asrName,
         notices: notices.stream,
+        speakerModelId: ids[1],
         onDispose: notices.close,
       );
     } catch (e) {
@@ -1814,21 +1850,33 @@ class MeetingSessionController extends Notifier<SessionState> {
         await meetings.setAudioPath(meeting.id, fileName);
       }
 
+      // Per-model calibration (the Settings value when customised) and the
+      // stricter new-speaker rule (lib/diarization/speaker_calibration.dart).
+      final cal = speakerCalibrationFor(engines.speakerModelId)
+          .withUserThreshold(settings.matchThreshold);
       final tracker = SpeakerTracker(
         knownSpeakers: known,
-        matchThreshold: settings.matchThreshold,
-        knownSpeakerThresholdOf: (sp) => knownSpeakerThresholdFor(
-          sp,
-          sessionDeviceKey: deviceKey,
-          base: settings.matchThreshold,
+        matchThreshold: cal.matchThreshold,
+        newSpeakerMinDurationMs: cal.minEmbedMs.toDouble(),
+        consistencyDrop: cal.consistencyDrop,
+        knownSpeakerThresholdOf: (sp) => cal.voiceprintThreshold(
+          knownSpeakerThresholdFor(
+            sp,
+            sessionDeviceKey: deviceKey,
+            base: cal.matchThreshold,
+          ),
+          namedByUser: sp.isNamedByUser,
         ),
         knownSpeakerThresholdIn: call == null
             ? null
-            : (sp, partition) => call.knownSpeakerThreshold(
-                sp,
-                partition: partition,
-                sessionDeviceKey: deviceKey,
-                base: settings.matchThreshold,
+            : (sp, partition) => cal.voiceprintThreshold(
+                call.knownSpeakerThreshold(
+                  sp,
+                  partition: partition,
+                  sessionDeviceKey: deviceKey,
+                  base: cal.matchThreshold,
+                ),
+                namedByUser: sp.isNamedByUser,
               ),
       );
       final pipeline = SessionPipeline(

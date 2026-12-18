@@ -1,6 +1,11 @@
 // Meetings list: search, status chips, speaker avatars, swipe / long-press
 // delete with confirmation, models banner and the "new meeting" button.
 
+import '../../features/content_types/content_type_widgets.dart'
+    show ContentTypeBadge;
+import '../../features/link_import/link_import_ui.dart'
+    show LinkImportButton, LinkImportProgressCard, linkImportFlow;
+import '../../features/link_import/strings.dart' show LS;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -128,6 +133,10 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
             onOpen: widget.onOpen,
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
           ),
+          LinkImportProgressCard(
+            onOpen: widget.onOpen,
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: SearchBar(
@@ -179,6 +188,11 @@ class _MeetingsScreenState extends ConsumerState<MeetingsScreen> {
                           onPressed: () => importRecordingFlow(context, ref),
                           icon: const Icon(Icons.upload_file_rounded),
                           label: const Text(IS.importAction),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => linkImportFlow(context, ref),
+                          icon: const Icon(Icons.add_link_rounded),
+                          label: const Text(LS.action),
                         ),
                       ],
                     ),
@@ -308,6 +322,8 @@ class MeetingTile extends ConsumerWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   if (isImportedMeeting(meeting)) const ImportedBadge(),
+                  if (meeting.context.contentType != null)
+                    ContentTypeBadge(type: meeting.type),
                   _IconText(
                     icon: Icons.calendar_today_rounded,
                     child: Text(
@@ -429,9 +445,9 @@ class _MeetingSourcesActions extends ConsumerWidget {
   /// One menu instead of separate icons.
   final bool collapsed;
 
-  /// Narrower than this (six 48 px icons plus the title), the sources
+  /// Narrower than this (seven 48 px icons plus the title), the sources
   /// collapse into one menu.
-  static const double wideEnough = 600;
+  static const double wideEnough = 660;
 
   static final List<_SourceEntry> _entries = [
     _SourceEntry(
@@ -439,6 +455,12 @@ class _MeetingSourcesActions extends ConsumerWidget {
       Icons.upload_file_rounded,
       IS.importTooltip,
       (c, r) => importRecordingFlow(c, r),
+    ),
+    _SourceEntry(
+      'link',
+      Icons.add_link_rounded,
+      LS.tooltip,
+      (c, r) => linkImportFlow(c, r),
     ),
     _SourceEntry(
       'meeting-package',
@@ -485,6 +507,7 @@ class _MeetingSourcesActions extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           ImportRecordingButton(),
+          LinkImportButton(),
           MeetingPackageImportButton(),
           MeetingBotButton(),
           PhoneCallMenuButton(),
@@ -503,10 +526,14 @@ class _MeetingSourcesActions extends ConsumerWidget {
           PopupMenuItem(
             key: ValueKey('source-${e.id}'),
             value: e,
+            // Eight sources: compact rows keep them all on a small phone.
+            height: 44,
             child: ListTile(
               leading: Icon(e.icon),
               title: Text(e.label),
               contentPadding: EdgeInsets.zero,
+              dense: true,
+              visualDensity: VisualDensity.compact,
             ),
           ),
       ],

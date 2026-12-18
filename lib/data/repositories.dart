@@ -127,6 +127,11 @@ const String kMultiDeviceLogKeyPrefix = 'multi_device_log:';
 /// with the meeting.
 const String kImportInfoKeyPrefix = 'import_info:';
 
+/// Settings key prefix of the number of speakers a cloud cross-check heard
+/// in a meeting (`lib/features/speaker_separation/`), deleted with the
+/// meeting.
+const String kSpeakerHintKeyPrefix = 'speaker_hint:';
+
 /// Settings key prefix of a phone-call meeting's log (call mode, side of
 /// each segment; `lib/features/phone_call/phone_call_log.dart`), deleted
 /// with the meeting.
@@ -253,7 +258,13 @@ MeetingContext normalizeMeetingContext(MeetingContext c) => MeetingContext(
       expectedAttendees: jsonStringList(c.expectedAttendees),
       contextNotes: jsonNonEmpty(c.contextNotes),
       template: jsonNonEmpty(c.template),
+      contentType: ContentType.tryParse(c.contentType)?.id,
+      expectedSpeakers: normalizeExpectedSpeakers(c.expectedSpeakers),
     );
+
+/// A speaker-count hint in 1..30, else null.
+int? normalizeExpectedSpeakers(int? n) =>
+    n != null && n >= 1 && n <= 30 ? n : null;
 
 /// Default title for a meeting created at [t], e.g. `اجتماع 2026/11/19 14:05`.
 String defaultMeetingTitle(DateTime t) =>
@@ -291,8 +302,11 @@ class MeetingRepository {
           expectedAttendees: decodeJsonStringList(r.expectedAttendeesJson),
           contextNotes: jsonNonEmpty(r.contextNotes),
           template: jsonNonEmpty(r.template),
+          contentType: ContentType.tryParse(r.contentType)?.id,
+          expectedSpeakers: normalizeExpectedSpeakers(r.expectedSpeakers),
         ),
         inputDevice: jsonNonEmpty(r.inputDevice),
+        sourceUrl: jsonNonEmpty(r.sourceUrl),
       );
 
   static Minutes? _decodeMinutes(String? json) {
@@ -322,6 +336,7 @@ class MeetingRepository {
     MeetingStatus status = MeetingStatus.recording,
     MeetingContext context = MeetingContext.empty,
     String? inputDevice,
+    String? sourceUrl,
   }) async {
     final now = createdAt ?? DateTime.now();
     final t = title?.trim();
@@ -334,6 +349,7 @@ class MeetingRepository {
       status: status,
       context: ctx,
       inputDevice: device,
+      sourceUrl: jsonNonEmpty(sourceUrl),
     );
     await _db.into(_db.meetings).insert(MeetingsCompanion.insert(
           id: meeting.id,
@@ -345,6 +361,9 @@ class MeetingRepository {
           contextNotes: Value(ctx.contextNotes),
           template: Value(ctx.template),
           inputDevice: Value(device),
+          contentType: Value(ctx.contentType),
+          expectedSpeakers: Value(ctx.expectedSpeakers),
+          sourceUrl: Value(meeting.sourceUrl),
         ));
     return meeting;
   }
@@ -421,9 +440,16 @@ class MeetingRepository {
         expectedAttendeesJson: Value(jsonEncode(ctx.expectedAttendees)),
         contextNotes: Value(ctx.contextNotes),
         template: Value(ctx.template),
+        contentType: Value(ctx.contentType),
+        expectedSpeakers: Value(ctx.expectedSpeakers),
       ),
     );
   }
+
+  /// Sets only the content type (null = not chosen). Returns true if the
+  /// meeting existed.
+  Future<bool> setContentType(String id, ContentType? type) =>
+      _update(id, MeetingsCompanion(contentType: Value(type?.id)));
 
   /// Records the input device of the recording (F18; null = default).
   Future<bool> setInputDevice(String id, String? device) => _update(
@@ -489,6 +515,10 @@ class MeetingRepository {
     // Imported recordings: the original file's details.
     await (_db.delete(_db.settings)
           ..where((s) => s.key.equals('$kImportInfoKeyPrefix$id')))
+        .go();
+    // Speaker-count hint of a cloud cross-check.
+    await (_db.delete(_db.settings)
+          ..where((s) => s.key.equals('$kSpeakerHintKeyPrefix$id')))
         .go();
     // Phone-call mode: call mode and the side of each segment.
     await (_db.delete(_db.settings)

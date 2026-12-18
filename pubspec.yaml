@@ -68,6 +68,7 @@ dependencies:
   mobile_scanner: ^7.5.0
   qr: ^3.0.2
   flutter_webrtc: ^1.6.3
+  url_launcher: ^6.3.2
 
 dev_dependencies:
   flutter_test:

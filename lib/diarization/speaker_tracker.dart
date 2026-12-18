@@ -218,7 +218,24 @@ class _Cluster {
   int lastEndMs = 0;
   Float32List centroid;
 
+  /// Centroid of the absorbed speech alone (no voiceprint prior); null
+  /// before the first segment.
+  Float32List? dataCentroid;
+
+  /// Σ / count of each absorbed segment's similarity to [dataCentroid]
+  /// just before it was absorbed (the cluster's usual self-similarity).
+  double selfSimSum = 0;
+  int selfSimCount = 0;
+
+  double? get selfSimMean =>
+      selfSimCount == 0 ? null : selfSimSum / selfSimCount;
+
   void add(Float32List e, double w, int durationMs) {
+    final d = dataCentroid;
+    if (d != null) {
+      selfSimSum += cosine(e, d);
+      selfSimCount++;
+    }
     addScaledInPlace(sum, e, w);
     weight += w;
     count++;
@@ -230,6 +247,7 @@ class _Cluster {
     final p = prior;
     if (p != null && priorWeight > 0) addScaledInPlace(acc, p, priorWeight);
     centroid = normalizeAccumulator(acc);
+    if (weight > 0) dataCentroid = normalizeAccumulator(sum);
   }
 
   TrackedCluster snapshot() => TrackedCluster(
@@ -318,6 +336,7 @@ class SpeakerTracker {
     this.maxClusters = 64,
     this.channelCueWeight = 0.05,
     this.knownSpeakerThresholdIn,
+    this.consistencyDrop,
     int firstAutoLabelNumber = 1,
   })  : knownSpeakerThreshold = knownSpeakerThreshold ?? matchThreshold,
         _nextAutoLabel = firstAutoLabelNumber {
@@ -394,6 +413,37 @@ class SpeakerTracker {
 
   /// Largest score shift from the multi-device proximity cue.
   final double channelCueWeight;
+
+  /// Stricter new-speaker rule (null: off). A long segment may join a
+  /// cluster only when its similarity to the cluster's own speech (without
+  /// the voiceprint prior) is no more than this below the cluster's usual
+  /// self-similarity — and, for a cluster opened from a saved voiceprint
+  /// with a single segment so far, at least [matchThreshold]. A voice that
+  /// passes the global threshold but is clearly unlike the voice heard so
+  /// far opens a new speaker, and a voiceprint that blends several people
+  /// cannot pull them all into one cluster.
+  final double? consistencyDrop;
+
+  bool _consistent(_Cluster c, Float32List e) {
+    final drop = consistencyDrop;
+    if (drop == null) return true;
+    final data = c.dataCentroid;
+    if (data == null || c.count == 0) return true;
+    final sim = cosine(e, data);
+    // A centroid of n segments is closer to every voice than one segment
+    // is (noise averages out), for the same person and for a similar
+    // stranger alike: the pairwise threshold grows by
+    // √(n / (1 + (n − 1)ρ)) with ρ ≈ 0.7, the typical same-speaker
+    // similarity of two segments (capped).
+    final n = c.count.toDouble();
+    final growth = math.min(1.15, math.sqrt(n / (1 + (n - 1) * 0.7)));
+    var required = matchThreshold * growth;
+    final mean = c.selfSimMean;
+    if (mean != null && c.count >= 3) {
+      required = math.max(required, mean - drop);
+    }
+    return sim >= required;
+  }
 
   /// Cue bonus of cluster [c] for a segment with proximity [prox].
   double _cueBonus(_Cluster c, Map<String, double>? prox) {
@@ -568,6 +618,7 @@ class SpeakerTracker {
     // --- Long segment --------------------------------------------------------
     final candidates = <_Candidate>[
       for (var i = 0; i < pool.length; i++)
+        if (_consistent(pool[i], e))
         _Candidate.local(
           pool[i],
           localSims[i],

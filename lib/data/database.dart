@@ -120,6 +120,17 @@ class Meetings extends Table {
   /// v2 (F18): input device used for the recording.
   TextColumn get inputDevice => text().nullable()();
 
+  /// v7: recording content type (`ContentType.id`); null = meeting (every
+  /// recording made before content types).
+  TextColumn get contentType => text().nullable()();
+
+  /// v7: number of speakers given by the user (diarization hint), or null.
+  IntColumn get expectedSpeakers => integer().nullable()();
+
+  /// v7: public link the recording came from (a YouTube video transcribed
+  /// by Gemini, or a downloaded media URL), or null.
+  TextColumn get sourceUrl => text().nullable()();
+
   @override
   Set<Column<Object>> get primaryKey => {id};
 }
@@ -632,8 +643,9 @@ class AppDatabase extends _$AppDatabase {
 
   /// Current schema version (v1.1 = 2, speaker confidence = 3, task
   /// dismissals = 4, official minutes (v1.2) = 5, consistency findings and
-  /// resolution annotations (v1.2 D) = 6).
-  static const int currentSchemaVersion = 6;
+  /// resolution annotations (v1.2 D) = 6, content types, speaker-count
+  /// hint and source link = 7).
+  static const int currentSchemaVersion = 7;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -662,6 +674,11 @@ class AppDatabase extends _$AppDatabase {
             await m.createIndex(consistencyFindingsMeeting);
             await m.createIndex(consistencyFindingsPrior);
             await m.createIndex(resolutionAnnotationsMeeting);
+          }
+          if (from < 7 && to >= 7) {
+            await m.addColumn(meetings, meetings.contentType);
+            await m.addColumn(meetings, meetings.expectedSpeakers);
+            await m.addColumn(meetings, meetings.sourceUrl);
           }
         },
         beforeOpen: (details) async {

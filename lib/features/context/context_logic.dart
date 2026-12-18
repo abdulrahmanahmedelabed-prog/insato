@@ -88,6 +88,8 @@ class MeetingSetup {
             ? notes
             : notes.substring(0, kMaxContextNotesLength),
         template: ctx.template,
+        contentType: ctx.contentType,
+        expectedSpeakers: ctx.expectedSpeakers,
       ),
       meetingTerms: terms.values.take(kMaxMeetingTerms).toList(growable: false),
     );

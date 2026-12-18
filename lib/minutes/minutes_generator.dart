@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import '../core/errors.dart';
 import '../core/interfaces.dart';
 import '../core/models.dart';
+import 'content_prompt.dart';
 import 'json_repair.dart';
 import 'minutes_backend.dart';
 import 'minutes_prompt.dart';
@@ -54,6 +55,12 @@ class StructuredMinutesEngine implements MinutesEngine {
       throw const InsatoException(
         'لا يوجد كلام مسجّل في هذا الاجتماع يمكن إعداد محضر منه.',
       );
+    }
+
+    // v1.2.1: recordings that are not meetings get their own output.
+    final spec = contentSpecFor(meeting.type);
+    if (spec != null) {
+      return _generateContent(spec, meeting, spoken, speakersById, report);
     }
 
     final user = buildMinutesUserMessage(
@@ -153,6 +160,63 @@ class StructuredMinutesEngine implements MinutesEngine {
     );
     report(1.0, 'اكتمل المحضر');
     return minutes;
+  }
+
+  Future<Minutes> _generateContent(
+    ContentSpec spec,
+    Meeting meeting,
+    List<TranscriptSegment> spoken,
+    Map<String, Speaker> speakersById,
+    void Function(double, String) report,
+  ) async {
+    final name = backend.displayName;
+    final what = spec.type.outputLabelAr;
+    final transcriptChars = spoken.fold<int>(0, (n, s) => n + s.text.length);
+    final expectedChars = (transcriptChars * 0.35).clamp(2000, 30000).toDouble();
+    report(0.05, 'جارٍ إرسال النص إلى $name…');
+    final result = await backend.generateStructured(
+      MinutesBackendRequest(
+        system: contentSystemPrompt(spec),
+        user: buildContentUserMessage(
+          meeting: meeting,
+          segments: spoken,
+          speakersById: speakersById,
+          spec: spec,
+          detailLevel: detailLevel,
+        ),
+        schema: contentJsonSchema(spec),
+        expectedChars: expectedChars.round(),
+      ),
+      onProgress: (p) {
+        switch (p.phase) {
+          case MinutesBackendPhase.writing:
+            final chars = p.receivedChars;
+            final fraction = 1 - math.exp(-chars / expectedChars);
+            report(0.2 + 0.75 * fraction, 'يكتب $name $what…');
+          case MinutesBackendPhase.processingChunk:
+            report(0.1 + 0.85 * (p.fraction ?? 0), 'يعالج النموذج أجزاء التسجيل…');
+          case MinutesBackendPhase.waitingForQuota:
+            report(0.05, 'بلغت حدّ الطلبات المجاني، في انتظار السماح بطلب جديد…');
+          case MinutesBackendPhase.retrying:
+            report(0.05, 'الخدمة مشغولة، ستُعاد المحاولة بعد لحظات…');
+          case MinutesBackendPhase.loadingModel:
+          case MinutesBackendPhase.connecting:
+          case MinutesBackendPhase.thinking:
+            report(0.12, 'يحلّل $name التسجيل…');
+        }
+      },
+    );
+    report(0.97, 'جارٍ معالجة $what…');
+    final out = parseContentAnswer(
+      parseMinutesJson(result.text),
+      spec: spec,
+      generatedAt: _clock(),
+      model: result.model,
+      segmentStartMs: {for (final s in spoken) s.index: s.startMs},
+      fallbackTitle: meeting.title,
+    );
+    report(1.0, 'اكتمل $what');
+    return out;
   }
 }
 
