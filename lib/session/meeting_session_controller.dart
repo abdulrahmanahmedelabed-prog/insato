@@ -34,6 +34,7 @@ import '../core/interfaces.dart';
 import '../core/models.dart';
 import '../core/time_format.dart';
 import '../data/repositories.dart';
+import '../data/meeting_speech_prefs.dart';
 import '../data/secure_settings.dart';
 import '../diarization/channel_cue.dart';
 import '../diarization/speaker_tracker.dart';
@@ -42,13 +43,18 @@ import '../features/phone_call/phone_call_providers.dart'
     show phoneCallSessionPlanProvider;
 import '../features/voice/voice_devices.dart'
     show knownSpeakerThresholdFor, vadConfigFor;
+import '../speech/arabic_dialects.dart';
 import '../speech/asr_outcome.dart';
 import '../features/groq/strings.dart' show GS;
 import '../speech/cloud_asr_engine.dart';
+import '../speech/final_pass.dart';
+import '../speech/gemini_asr_engine.dart'
+    show GeminiAsrEngine, kGeminiTranscriptionModel;
 import '../speech/model_catalog.dart';
 import '../speech/model_manager.dart';
 import '../speech/processing_isolate.dart';
 import '../speech/vad_segmenter.dart';
+import 'language_processor.dart' show applyLanguagePolicy;
 import 'post_processor.dart';
 import 'providers.dart';
 
@@ -102,12 +108,27 @@ abstract class SegmentProcessor {
   Future<void> dispose({bool waitForPending = false});
 }
 
+/// A [SegmentProcessor] that can decode a segment with a given language
+/// (null = detected) and skip the voice embedding (a second decode of the
+/// same segment). Used by the meeting-language policy
+/// (`language_processor.dart`).
+abstract interface class LanguageAwareProcessor implements SegmentProcessor {
+  /// Like [process], decoding with [languageHint] (null = the processor's
+  /// configured language, i.e. detection when none is configured); without
+  /// [embed] the result carries no embedding.
+  Future<ProcessedSegment> processWith(
+    SpeechSegment segment, {
+    String? languageHint,
+    bool embed = true,
+  });
+}
+
 /// [SegmentProcessor] that runs an [AsrEngine] (optional) and a
 /// [SpeakerEmbedder] sequentially on the current isolate.
 ///
 /// Used by tests and for engines that are cheap or remote; production
 /// on-device inference uses [IsolateSegmentProcessor] so the UI never janks.
-class InlineSegmentProcessor implements SegmentProcessor {
+class InlineSegmentProcessor implements LanguageAwareProcessor {
   /// Creates a processor. [asr] may be null (embedding only); then every
   /// transcript is empty. [languageHint] is passed to the ASR engine.
   InlineSegmentProcessor({
@@ -130,32 +151,48 @@ class InlineSegmentProcessor implements SegmentProcessor {
   int get pendingCount => _pending;
 
   @override
-  Future<ProcessedSegment> process(SpeechSegment segment) {
+  Future<ProcessedSegment> process(SpeechSegment segment) =>
+      processWith(segment);
+
+  @override
+  Future<ProcessedSegment> processWith(
+    SpeechSegment segment, {
+    String? languageHint,
+    bool embed = true,
+  }) {
     if (_disposed) {
       return Future.error(
         const AsrException('تم إيقاف المعالجة؛ لا يمكن إضافة مقاطع جديدة.'),
       );
     }
     _pending++;
-    final result = _tail.then((_) => _run(segment));
+    final result = _tail.then(
+      (_) => _run(segment, languageHint ?? this.languageHint, embed),
+    );
     _tail = result.then<void>((_) {}, onError: (Object _) {});
     return result.whenComplete(() => _pending--);
   }
 
-  Future<ProcessedSegment> _run(SpeechSegment segment) async {
+  Future<ProcessedSegment> _run(
+    SpeechSegment segment,
+    String? hint,
+    bool embed,
+  ) async {
     var asr = const AsrResult(text: '');
     final engine = _asr;
     if (engine != null) {
-      asr = await engine.transcribe(segment, languageHint: languageHint);
+      asr = await engine.transcribe(segment, languageHint: hint);
     }
     Float32List? embedding;
     String? embeddingError;
-    try {
-      embedding = await _embedder.embed(segment.samples);
-    } on InsatoException catch (e) {
-      embeddingError = e.messageAr;
-    } catch (_) {
-      embeddingError = 'تعذّر استخراج البصمة الصوتية لهذا المقطع.';
+    if (embed) {
+      try {
+        embedding = await _embedder.embed(segment.samples);
+      } on InsatoException catch (e) {
+        embeddingError = e.messageAr;
+      } catch (_) {
+        embeddingError = 'تعذّر استخراج البصمة الصوتية لهذا المقطع.';
+      }
     }
     return ProcessedSegment(
       index: segment.index,
@@ -207,7 +244,7 @@ class _Pool {
 /// If the worker isolate dies (e.g. a native crash), it is respawned (at most
 /// [maxRespawns] times per session) and the affected segments are retried
 /// once, so a single crash does not lose the rest of the meeting.
-class IsolateSegmentProcessor implements SegmentProcessor {
+class IsolateSegmentProcessor implements LanguageAwareProcessor {
   IsolateSegmentProcessor._(
     this._spawn,
     this._isolate, {
@@ -284,23 +321,36 @@ class IsolateSegmentProcessor implements SegmentProcessor {
   int get pendingCount => _inFlight;
 
   @override
-  Future<ProcessedSegment> process(SpeechSegment segment) async {
+  Future<ProcessedSegment> process(SpeechSegment segment) =>
+      processWith(segment);
+
+  @override
+  Future<ProcessedSegment> processWith(
+    SpeechSegment segment, {
+    String? languageHint,
+    bool embed = true,
+  }) async {
     if (_disposed) {
       throw const AsrException('تم إيقاف المعالجة؛ لا يمكن إضافة مقاطع جديدة.');
     }
     _inFlight++;
     try {
       final cloud = _cloud;
+      final hint = languageHint ?? this.languageHint;
       if (_switching != null) await _switching;
-      if (cloud == null || _onDevice) return await _runIsolate(segment);
+      if (cloud == null || _onDevice) {
+        return await _runIsolate(segment, hint: hint, embed: embed);
+      }
       // Embedding failures are not fatal in cloud mode: the transcript is
       // what matters, the speaker then falls back to continuity rules.
-      final embedding = _runIsolate(segment)
-          .then<ProcessedSegment?>((r) => r, onError: (Object _) => null);
+      final embedding = embed
+          ? _runIsolate(segment)
+              .then<ProcessedSegment?>((r) => r, onError: (Object _) => null)
+          : Future<ProcessedSegment?>.value();
       final AsrResult asr;
       try {
         asr = await _pool.run(
-          () => cloud.transcribe(segment, languageHint: languageHint),
+          () => cloud.transcribe(segment, languageHint: hint),
         );
       } on CloudAsrQuotaExhaustedException {
         await embedding;
@@ -309,7 +359,7 @@ class IsolateSegmentProcessor implements SegmentProcessor {
           rethrow;
         }
         await (_switching ??= _switchToDevice());
-        return await _runIsolate(segment);
+        return await _runIsolate(segment, hint: hint, embed: embed);
       }
       final emb = await embedding;
       return ProcessedSegment(
@@ -318,7 +368,9 @@ class IsolateSegmentProcessor implements SegmentProcessor {
         endMs: segment.endMs,
         asr: asr,
         embedding: emb?.embedding,
-        embeddingErrorAr: emb == null
+        embeddingErrorAr: !embed
+            ? null
+            : emb == null
             ? 'تعذّر استخراج البصمة الصوتية لهذا المقطع.'
             : emb.embeddingErrorAr,
       );
@@ -351,14 +403,18 @@ class IsolateSegmentProcessor implements SegmentProcessor {
     _notifyOnce(GS.asrFellBackToDevice);
   }
 
-  Future<ProcessedSegment> _runIsolate(SpeechSegment segment) async {
+  Future<ProcessedSegment> _runIsolate(
+    SpeechSegment segment, {
+    String? hint,
+    bool embed = true,
+  }) async {
     final iso = _isolate;
     try {
-      return await iso.process(segment);
+      return await iso.process(segment, languageHint: hint, embed: embed);
     } catch (_) {
       if (_disposed || !iso.isClosed) rethrow;
       final fresh = await _respawn(iso);
-      return fresh.process(segment);
+      return fresh.process(segment, languageHint: hint, embed: embed);
     }
   }
 
@@ -401,40 +457,74 @@ class IsolateSegmentProcessor implements SegmentProcessor {
 /// What a session needs from the speech engines, derived from settings.
 class SessionEngineRequest {
   /// Creates a request.
+  ///
+  /// [spokenLanguages] wins over [languageHint]: when it is null, a
+  /// [languageHint] means that single language and no hint means any
+  /// language.
   const SessionEngineRequest({
     required this.asrEngine,
     required this.whisperModelId,
-    this.languageHint,
+    String? languageHint,
+    List<String>? spokenLanguages,
+    this.dialect = ArabicDialect.auto,
     this.firstIndex = 0,
     this.farField = false,
     this.cloudAsrModel = AppSettingsData.defaultGroqAsrModel,
     this.cloudAsrAcknowledged = false,
+    this.geminiAcknowledged = false,
+    this.geminiModel = AppSettingsData.defaultGeminiModel,
+    this.fastDraft = false,
+    this.draftOnDevice = true,
     this.vadConfig,
     this.maxSegmentSeconds,
-  });
+  }) : _hint = languageHint,
+       _languages = spokenLanguages;
 
-  /// Builds a request from the user's settings.
+  final String? _hint;
+  final List<String>? _languages;
+
+  /// Builds a request from the user's settings. [fastDraft] allows a
+  /// faster live model (see [SessionEngineRequest.fastDraft]).
   factory SessionEngineRequest.fromSettings(
     AppSettingsData s, {
     int firstIndex = 0,
+    bool fastDraft = false,
+    List<String>? spokenLanguages,
+    ArabicDialect? dialect,
+    String? asrEngine,
   }) => SessionEngineRequest(
-    asrEngine: s.asrEngine,
+    asrEngine: asrEngine ?? s.asrEngine,
     whisperModelId: s.whisperModelId,
-    languageHint: s.languageHint,
+    spokenLanguages: spokenLanguages ?? s.spokenLanguages,
+    dialect: dialect ?? s.dialect,
     firstIndex: firstIndex,
     farField: s.farFieldMode,
     cloudAsrModel: s.groqAsrModel,
     cloudAsrAcknowledged: s.groqAsrPrivacyAcknowledged,
+    geminiAcknowledged: s.geminiPrivacyAcknowledged,
+    geminiModel: s.geminiModel,
+    fastDraft: fastDraft,
   );
 
-  /// [AppSettingsData.asrLocal] or [AppSettingsData.asrCloud].
+  /// [AppSettingsData.asrLocal], [AppSettingsData.asrCloud] or
+  /// [AppSettingsData.asrGemini].
   final String asrEngine;
 
   /// Catalog id of the Whisper model (on-device mode).
   final String whisperModelId;
 
-  /// ISO-639-1 hint, null = auto-detect (recommended for mixed meetings).
-  final String? languageHint;
+  /// Spoken languages, ordered (first = primary); empty = any language.
+  List<String> get spokenLanguages =>
+      _languages ?? (_hint == null ? const <String>[] : [_hint]);
+
+  /// The forced recognition language: the only spoken language, else null
+  /// (several languages are handled by the language policy, see
+  /// `language_processor.dart`).
+  String? get languageHint =>
+      spokenLanguages.length == 1 ? spokenLanguages.first : null;
+
+  /// Arabic dialect of the meeting.
+  final ArabicDialect dialect;
 
   /// Index of the first segment produced by the segmenter.
   final int firstIndex;
@@ -450,6 +540,22 @@ class SessionEngineRequest {
   /// cloud transcription never starts without it.
   final bool cloudAsrAcknowledged;
 
+  /// The user accepted the Gemini notice (Gemini transcription sends the
+  /// audio to Google; same notice as Gemini minutes).
+  final bool geminiAcknowledged;
+
+  /// Gemini model of the minutes, the transcription model's fallback.
+  final String geminiModel;
+
+  /// Live drafts may use a faster installed Whisper model than the
+  /// selected one when the accurate text comes later (cloud final pass, or
+  /// the selected model over the archive after the meeting).
+  final bool fastDraft;
+
+  /// Gemini mode: run on-device Whisper for live drafts (when installed).
+  /// Re-transcription turns this off (Gemini's text replaces everything).
+  final bool draftOnDevice;
+
   /// VAD tuning that replaces the far-field / default one (phone-call
   /// mode: the telephone audio profile); null = [vadConfigFor].
   final VadSegmenterConfig? vadConfig;
@@ -459,26 +565,45 @@ class SessionEngineRequest {
   /// VAD profile's own cap, ~20 s).
   final double? maxSegmentSeconds;
 
-  /// True when transcription goes to the cloud engine.
+  /// True when transcription goes to Groq Whisper (per segment).
   bool get usesCloudAsr => asrEngine == AppSettingsData.asrCloud;
 
-  /// A copy with [languageHint] / [vadConfig] (phone-call mode) or
-  /// [maxSegmentSeconds] (live call) replaced.
+  /// True for Gemini two-pass transcription.
+  bool get usesGeminiAsr => asrEngine == AppSettingsData.asrGemini;
+
+  /// True when an on-device Whisper model is needed (on-device mode, or
+  /// Gemini drafts).
+  bool get needsDeviceWhisper => asrEngine == AppSettingsData.asrLocal;
+
+  /// A copy with [languageHint] / [vadConfig] (phone-call mode),
+  /// [maxSegmentSeconds] (live call) or other fields replaced.
   SessionEngineRequest withOverrides({
     String? languageHint,
     bool clearLanguageHint = false,
+    List<String>? spokenLanguages,
     VadSegmenterConfig? vadConfig,
     double? maxSegmentSeconds,
+    String? asrEngine,
+    bool? fastDraft,
+    bool? draftOnDevice,
+    String? whisperModelId,
+    ArabicDialect? dialect,
   }) => SessionEngineRequest(
-    asrEngine: asrEngine,
-    whisperModelId: whisperModelId,
-    languageHint: clearLanguageHint
-        ? null
-        : (languageHint ?? this.languageHint),
+    asrEngine: asrEngine ?? this.asrEngine,
+    whisperModelId: whisperModelId ?? this.whisperModelId,
+    spokenLanguages: clearLanguageHint
+        ? const []
+        : (spokenLanguages ??
+              (languageHint != null ? [languageHint] : this.spokenLanguages)),
+    dialect: dialect ?? this.dialect,
     firstIndex: firstIndex,
     farField: farField,
     cloudAsrModel: cloudAsrModel,
     cloudAsrAcknowledged: cloudAsrAcknowledged,
+    geminiAcknowledged: geminiAcknowledged,
+    geminiModel: geminiModel,
+    fastDraft: fastDraft ?? this.fastDraft,
+    draftOnDevice: draftOnDevice ?? this.draftOnDevice,
     vadConfig: vadConfig ?? this.vadConfig,
     maxSegmentSeconds: maxSegmentSeconds ?? this.maxSegmentSeconds,
   );
@@ -531,8 +656,20 @@ class SessionEngines {
     required this.processor,
     required this.description,
     this.notices = const Stream<String>.empty(),
+    this.finalTranscribers = const [],
+    this.accurateModelId,
     this._onDispose,
   });
+
+  /// Two-pass transcription: the engines (preferred first) whose text
+  /// replaces the live drafts ([FinalTranscriptionPass]); empty when the
+  /// live text is final.
+  final List<BatchTranscriber> finalTranscribers;
+
+  /// When the live drafts come from a faster on-device model than the one
+  /// selected: the selected (accurate) model, run over the recording after
+  /// the meeting. Null otherwise.
+  final String? accurateModelId;
 
   /// Arabic notices raised while the engines run (e.g. cloud transcription
   /// switched to the device after its free quota ran out); shown as the
@@ -561,6 +698,13 @@ class SessionEngines {
       await processor.dispose(waitForPending: waitForPending);
     } catch (_) {
       // Best effort.
+    }
+    for (final t in finalTranscribers) {
+      try {
+        await t.dispose();
+      } catch (_) {
+        // Best effort.
+      }
     }
     try {
       await _onDispose?.call();
@@ -608,7 +752,7 @@ List<String> requiredModelIds(
     ModelCatalog.sileroVad.id,
     pickInstalledModelId(ModelKind.speaker, isReady),
   ];
-  if (!request.usesCloudAsr) {
+  if (request.needsDeviceWhisper) {
     final spec = ModelCatalog.tryById(request.whisperModelId);
     ids.add(
       spec != null && spec.kind == ModelKind.asr
@@ -677,6 +821,14 @@ class SherpaSessionEnginesFactory implements SessionEnginesFactory {
         throw const MissingApiKeyException(GS.asrPrivacyPending);
       }
     }
+    if (request.usesGeminiAsr) {
+      if (await _secure.getGeminiApiKey() == null) {
+        throw const MissingApiKeyException(kGeminiAsrKeyMissingAr);
+      }
+      if (!request.geminiAcknowledged) {
+        throw const MissingApiKeyException(kGeminiAsrPrivacyPendingAr);
+      }
+    }
   }
 
   @override
@@ -686,20 +838,34 @@ class SherpaSessionEnginesFactory implements SessionEnginesFactory {
     final ids = requiredModelIds(request, mm.isReady);
     final vadPath = await mm.filePath(ids[0]);
     final speakerPath = await mm.filePath(ids[1]);
-    final whisper = request.usesCloudAsr ? null : await mm.whisperPaths(ids[2]);
-    // Cloud mode: the on-device Whisper model, when installed, takes over if
+    String? installedSelected() {
+      final spec = ModelCatalog.tryById(request.whisperModelId);
+      if (spec != null && spec.kind == ModelKind.asr && mm.isReady(spec.id)) {
+        return spec.id;
+      }
+      final id = pickInstalledModelId(ModelKind.asr, mm.isReady);
+      return mm.isReady(id) ? id : null;
+    }
+
+    // Which Whisper model runs live (on-device mode, or Gemini drafts).
+    String? liveId;
+    String? accurateId;
+    if (request.needsDeviceWhisper) {
+      final selected = ids[2];
+      liveId = request.fastDraft
+          ? pickFastDraftModelId(selected, mm.isReady)
+          : selected;
+      if (liveId != selected) accurateId = selected;
+    } else if (request.usesGeminiAsr && request.draftOnDevice) {
+      final selected = installedSelected();
+      liveId = selected == null
+          ? null
+          : pickFastDraftModelId(selected, mm.isReady);
+    }
+    final whisper = liveId == null ? null : await mm.whisperPaths(liveId);
+    // Groq mode: the on-device Whisper model, when installed, takes over if
     // the free cloud quota runs out during the meeting.
-    final fallbackSpec = ModelCatalog.tryById(request.whisperModelId);
-    final fallbackId = request.usesCloudAsr
-        ? (fallbackSpec != null &&
-                  fallbackSpec.kind == ModelKind.asr &&
-                  mm.isReady(fallbackSpec.id)
-              ? fallbackSpec.id
-              : (() {
-                  final id = pickInstalledModelId(ModelKind.asr, mm.isReady);
-                  return mm.isReady(id) ? id : null;
-                })())
-        : null;
+    final fallbackId = request.usesCloudAsr ? installedSelected() : null;
     final fallbackWhisper = fallbackId == null
         ? null
         : await mm.whisperPaths(fallbackId);
@@ -713,16 +879,46 @@ class SherpaSessionEnginesFactory implements SessionEnginesFactory {
       ),
     );
     GroqAsrEngine? cloud;
+    final finals = <BatchTranscriber>[];
     final notices = StreamController<String>.broadcast();
     try {
       await segmenter.initialize();
+      final keyterms = await _safeKeyterms();
       if (request.usesCloudAsr) {
         cloud = GroqAsrEngine(
           apiKeyProvider: _secure.getGroqApiKey,
           model: request.cloudAsrModel,
-          keyterms: await _safeKeyterms(),
+          keyterms: keyterms,
+          dialect: request.dialect,
         );
         await cloud.initialize();
+      }
+      if (request.usesGeminiAsr) {
+        finals.add(
+          GeminiAsrEngine(
+            apiKeyProvider: _secure.getGeminiApiKey,
+            languages: request.spokenLanguages,
+            dialect: request.dialect,
+            keyterms: keyterms,
+            models: {kGeminiTranscriptionModel, request.geminiModel}.toList(),
+          ),
+        );
+        // Groq Whisper backs Gemini up when its free quota runs out (if the
+        // user set it up and accepted its notice).
+        if (request.cloudAsrAcknowledged &&
+            await _safeKey(_secure.getGroqApiKey) != null) {
+          finals.add(
+            AsrBatchTranscriber(
+              GroqAsrEngine(
+                apiKeyProvider: _secure.getGroqApiKey,
+                model: request.cloudAsrModel,
+                keyterms: keyterms,
+                dialect: request.dialect,
+              ),
+              languageHint: request.languageHint,
+            ),
+          );
+        }
       }
       final processor = await IsolateSegmentProcessor.start(
         spawn: () => ProcessingIsolate.spawn(
@@ -746,29 +942,79 @@ class SherpaSessionEnginesFactory implements SessionEnginesFactory {
               ),
         onNotice: notices.add,
       );
-      final asrName =
-          cloud?.name ??
-          '${ModelCatalog.tryById(ids[2])?.displayNameAr ?? ids[2]} (على الجهاز)';
+      final transcribes = whisper != null || cloud != null;
+      String deviceName(String id) =>
+          '${ModelCatalog.tryById(id)?.displayNameAr ?? id} (على الجهاز)';
+      final asrName = request.usesGeminiAsr
+          ? 'Gemini${liveId == null ? '' : ' + مسودة ${deviceName(liveId)}'}'
+          : cloud?.name ??
+                (accurateId == null
+                    ? deviceName(liveId!)
+                    : 'مسودة ${deviceName(liveId!)}، ثم ${deviceName(accurateId)}');
       return SessionEngines(
         segmenter: segmenter,
-        processor: processor,
+        processor: transcribes
+            ? applyLanguagePolicy(processor, request.spokenLanguages)
+            : processor,
         description: asrName,
         notices: notices.stream,
+        finalTranscribers: finals,
+        accurateModelId: accurateId,
         onDispose: notices.close,
       );
     } catch (e) {
       // Nobody listens to the segmenter yet: never await its close blindly,
-      // and release the cloud engine even if the segmenter misbehaves.
+      // and release the cloud engines even if the segmenter misbehaves.
       await disposeSegmenterSafely(segmenter);
       try {
         await cloud?.dispose();
       } catch (_) {
         // Best effort.
       }
+      for (final t in finals) {
+        try {
+          await t.dispose();
+        } catch (_) {
+          // Best effort.
+        }
+      }
       await notices.close();
       rethrow;
     }
   }
+
+  static Future<String?> _safeKey(Future<String?> Function() read) async {
+    try {
+      final k = (await read())?.trim();
+      return k == null || k.isEmpty ? null : k;
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// Arabic error: Gemini transcription selected without a Gemini key.
+const String kGeminiAsrKeyMissingAr =
+    'التفريغ عبر Gemini يحتاج مفتاح Gemini API المجاني. أدخله في الإعدادات '
+    '(قسم المحضر) أو اختر محرك تفريغ آخر.';
+
+/// Arabic error: Gemini transcription selected before its notice was
+/// accepted.
+const String kGeminiAsrPrivacyPendingAr =
+    'التفريغ عبر Gemini يرسل الصوت إلى Google. اقرأ تنبيه الخصوصية واقبله '
+    'في الإعدادات أولاً، أو اختر محرك تفريغ آخر.';
+
+/// The live (draft) Whisper model for [selectedId]: Whisper Small when it is
+/// installed and the selected model is heavier (Turbo / Medium decode every
+/// segment with a 30-second encoder pass that is several times slower on a
+/// CPU), else [selectedId].
+String pickFastDraftModelId(
+  String selectedId,
+  bool Function(String modelId) isReady,
+) {
+  const fast = 'whisper-small';
+  if (selectedId == fast) return selectedId;
+  return isReady(fast) ? fast : selectedId;
 }
 
 // ===========================================================================
@@ -817,7 +1063,10 @@ class SessionPipeline {
     int firstIndex = 0,
     SegmentSink? sink,
     this.onChanged,
-  }) : _segments = segments,
+    this.onStored,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now,
+       _segments = segments,
        _nextIndex = firstIndex,
        _sink = sink ?? segments.insert;
 
@@ -826,6 +1075,15 @@ class SessionPipeline {
 
   /// Change listener (UI refresh).
   final void Function()? onChanged;
+
+  /// Two-pass transcription: called with every stored segment and its
+  /// audio (the final pass re-transcribes it). When set, each segment's
+  /// audio is kept until its result is applied.
+  final void Function(TranscriptSegment stored, SpeechSegment audio)?
+  onStored;
+
+  final DateTime Function() _clock;
+  final List<(DateTime, int)> _recentDone = [];
 
   final SegmentProcessor _processor;
   final SpeakerTracker _tracker;
@@ -907,8 +1165,32 @@ class SessionPipeline {
           onError: (Object e) =>
               _Outcome.failed(_asInsato(e, 'تعذّر تفريغ أحد مقاطع الكلام.')),
         );
-    _tail = _tail.then((_) => _apply(durationMs, outcome, channels));
+    final audio = onStored == null ? null : segment;
+    _tail = _tail.then((_) => _apply(durationMs, outcome, channels, audio));
     onChanged?.call();
+  }
+
+  /// Audio seconds transcribed per wall-clock second over the latest
+  /// segments (null until a few were done): above 1 keeps up with speech.
+  double? get throughput {
+    if (_recentDone.length < 3) return null;
+    final first = _recentDone.first.$1;
+    final last = _recentDone.last.$1;
+    final wallMs = last.difference(first).inMilliseconds;
+    if (wallMs <= 0) return null;
+    var audioMs = 0;
+    for (var i = 1; i < _recentDone.length; i++) {
+      audioMs += _recentDone[i].$2;
+    }
+    return audioMs / wallMs;
+  }
+
+  /// Estimated time to transcribe the waiting audio ([pendingAudioMs]) at
+  /// the current [throughput]; null when unknown.
+  Duration? get estimatedBacklog {
+    final t = throughput;
+    if (t == null || t <= 0) return null;
+    return Duration(milliseconds: (pendingAudioMs / t).round());
   }
 
   /// Stored segment id → SNR per device (multi-device meetings only).
@@ -958,6 +1240,7 @@ class SessionPipeline {
     int durationMs,
     Future<_Outcome> outcome, [
     ChannelProfile? channels,
+    SpeechSegment? audio,
   ]) async {
     try {
       final o = _aborted
@@ -1018,11 +1301,20 @@ class SessionPipeline {
       _current = speaker;
       final sid = stored.speakerId;
       if (sid != null) _lastSegmentBySpeaker[sid] = stored.id;
+      if (audio != null) {
+        try {
+          onStored?.call(stored, audio);
+        } catch (_) {
+          // The final pass is an improvement only.
+        }
+      }
     } catch (e) {
       _failed++;
       _lastError = _asInsato(e, 'تعذّر حفظ أحد مقاطع النص.');
     } finally {
       _completed++;
+      _recentDone.add((_clock(), durationMs));
+      if (_recentDone.length > 12) _recentDone.removeAt(0);
       _pendingAudioMs = math.max(0, _pendingAudioMs - durationMs);
       _drainProgress?.call(_completed, _submitted);
       _wakeCapacityWaiters();
@@ -1442,7 +1734,17 @@ class SessionState {
     this.inputDeviceKey,
     this.farField,
     this.audioSourceInUse,
+    this.draftSegmentIds = const {},
+    this.backlogEta,
   });
+
+  /// Two-pass transcription: stored segments still showing the on-device
+  /// draft (their final cloud text is pending).
+  final Set<String> draftSegmentIds;
+
+  /// Estimated time to transcribe the waiting speech at the measured speed
+  /// (null when unknown or nothing waits).
+  final Duration? backlogEta;
 
   /// Current phase.
   final SessionPhase phase;
@@ -1562,6 +1864,9 @@ class SessionState {
     bool clearInputDevice = false,
     bool? farField,
     String? audioSourceInUse,
+    Set<String>? draftSegmentIds,
+    Duration? backlogEta,
+    bool clearBacklogEta = false,
   }) {
     return SessionState(
       phase: phase ?? this.phase,
@@ -1592,6 +1897,8 @@ class SessionState {
           : (inputDeviceKey ?? this.inputDeviceKey),
       farField: farField ?? this.farField,
       audioSourceInUse: audioSourceInUse ?? this.audioSourceInUse,
+      draftSegmentIds: draftSegmentIds ?? this.draftSegmentIds,
+      backlogEta: clearBacklogEta ? null : (backlogEta ?? this.backlogEta),
     );
   }
 
@@ -1620,7 +1927,15 @@ class _ActiveSession {
     required this.hooks,
     required this.archivePath,
     required this.backlogLimitMs,
+    this.finalPass,
+    this.correctAfter = false,
   });
+
+  /// The dialect post-correction runs after the meeting (Settings).
+  final bool correctAfter;
+
+  /// Two-pass transcription (cloud final text), when the engines have one.
+  final FinalTranscriptionPass? finalPass;
 
   final Meeting meeting;
   final SessionEngines engines;
@@ -1739,6 +2054,7 @@ class MeetingSessionController extends Notifier<SessionState> {
     bool consentGiven = false,
     MeetingContext context = MeetingContext.empty,
     String? inputDevice,
+    MeetingSpeechOverride speech = MeetingSpeechOverride.none,
   }) async {
     if (state.isActive) {
       throw const InsatoException('يوجد تسجيل قيد التشغيل بالفعل.');
@@ -1778,9 +2094,16 @@ class MeetingSessionController extends Notifier<SessionState> {
       // Phone-call mode: telephone audio profile (VAD, language hint,
       // voiceprint thresholds per call side); null otherwise.
       final call = ref.read(phoneCallSessionPlanProvider);
-      final request =
-          call?.adjustRequest(SessionEngineRequest.fromSettings(settings)) ??
-          SessionEngineRequest.fromSettings(settings);
+      // v1.2: Arabic-first languages / dialect (Settings, or this meeting's
+      // override), and faster live drafts when the accurate text comes
+      // later (the recording is kept for that).
+      final base = SessionEngineRequest.fromSettings(
+        settings,
+        fastDraft: settings.fastLiveDrafts && settings.keepAudio,
+        spokenLanguages: speech.languagesFor(settings),
+        dialect: speech.dialectFor(settings),
+      );
+      final request = call?.adjustRequest(base) ?? base;
       _set(state.copyWith(statusAr: 'جارٍ التحقق من النماذج…'));
       await factory.ensureReady(request);
       _set(state.copyWith(statusAr: 'جارٍ تحميل نماذج التعرّف على الكلام…'));
@@ -1804,6 +2127,11 @@ class MeetingSessionController extends Notifier<SessionState> {
         context: context,
         inputDevice: deviceKey,
       );
+      if (!speech.isEmpty) {
+        await _safe(
+          () => ref.read(meetingSpeechPrefsProvider).set(meeting!.id, speech),
+        );
+      }
       String? archivePath;
       if (settings.keepAudio) {
         final dir = await paths.recordingsDir();
@@ -1831,6 +2159,36 @@ class MeetingSessionController extends Notifier<SessionState> {
                 base: settings.matchThreshold,
               ),
       );
+      FinalTranscriptionPass? finalPass;
+      if (engines.finalTranscribers.isNotEmpty) {
+        finalPass = FinalTranscriptionPass(
+          transcribers: engines.finalTranscribers,
+          sink: (id, r) async {
+            final cur = await segments.get(id);
+            if (cur == null) return;
+            final f = applyFinalTranscription(cur, r);
+            await segments.applyTranscription(
+              id,
+              text: f.text,
+              kind: f.kind,
+              language: f.language,
+              asrConfidence: f.asrConfidence,
+            );
+          },
+          onNotice: (m) {
+            if (_active?.finalPass == finalPass) {
+              _set(state.copyWith(warningAr: m));
+            }
+          },
+          onChanged: () {
+            final a = _active;
+            if (a != null && identical(a.finalPass, finalPass)) {
+              _set(state.copyWith(draftSegmentIds: finalPass!.pendingIds));
+            }
+          },
+        );
+      }
+      final pass = finalPass;
       final pipeline = SessionPipeline(
         meetingId: meeting.id,
         processor: engines.processor,
@@ -1838,6 +2196,9 @@ class MeetingSessionController extends Notifier<SessionState> {
         speakers: speakers,
         segments: segments,
         onChanged: _onPipelineChanged,
+        onStored: pass == null
+            ? null
+            : (stored, audio) => pass.add(stored.id, audio),
       );
       final s = session = _ActiveSession(
         meeting: meeting,
@@ -1847,6 +2208,8 @@ class MeetingSessionController extends Notifier<SessionState> {
         hooks: hooks,
         archivePath: archivePath,
         backlogLimitMs: backlogLimitMs,
+        finalPass: finalPass,
+        correctAfter: settings.dialectCorrection && !settings.usesLocalAsr,
       );
       _active = s;
       _listen(s);
@@ -2041,6 +2404,8 @@ class MeetingSessionController extends Notifier<SessionState> {
         liveSegments: pl.storedCount,
         pendingProcessing: pl.pendingCount,
         pendingAudioMs: pl.pendingAudioMs,
+        backlogEta: pl.pendingAudioMs > 0 ? pl.estimatedBacklog : null,
+        clearBacklogEta: pl.pendingAudioMs == 0 || pl.estimatedBacklog == null,
         failedSegments: pl.failedCount,
         currentSpeakerId: sp?.id,
         currentSpeakerLabel: sp?.name,
@@ -2156,6 +2521,37 @@ class MeetingSessionController extends Notifier<SessionState> {
         },
       );
       s.drained = true;
+      final fp = s.finalPass;
+      if (fp != null) {
+        if (s.finishLater) {
+          fp.abort();
+        } else {
+          _set(
+            state.copyWith(
+              statusAr: 'جارٍ إكمال التفريغ الدقيق عبر الخدمة السحابية…',
+              clearProgress: true,
+            ),
+          );
+          final r = await fp.finish(
+            onProgress: (done, total) {
+              if (s.finishLater) return;
+              _set(
+                state.copyWith(
+                  progress: total == 0 ? 1.0 : done / total,
+                  statusAr:
+                      'جارٍ إكمال التفريغ الدقيق ($done من $total مقطع)…',
+                ),
+              );
+            },
+          );
+          if (r.keptDraft > 0) {
+            warning ??=
+                'أُبقيت مسودة التفريغ على الجهاز لـ ${r.keptDraft} من المقاطع '
+                'لتعذّر التفريغ السحابي. يمكنك «إعادة التفريغ بدقة أعلى» '
+                'لاحقاً من صفحة الاجتماع.';
+          }
+        }
+      }
       // Everything is drained (or skipped); a hung worker is killed after a
       // timeout.
       await s.engines.dispose();
@@ -2234,10 +2630,29 @@ class MeetingSessionController extends Notifier<SessionState> {
         ),
       );
       final jobs = ref.read(meetingJobsProvider(id).notifier);
+      // Fast live drafts: the selected (accurate) model transcribes the
+      // recording now, before the minutes.
+      final accurate = hasArchive ? s.engines.accurateModelId : null;
+      if (accurate != null && !completeFromArchive) {
+        warning ??=
+            'كُتبت المسودة المباشرة بنموذج أسرع؛ يُعاد الآن تفريغ الاجتماع '
+            'بالنموذج الأدق ثم يُكتب المحضر.';
+        _set(state.copyWith(warningAr: warning));
+      }
       unawaited(
         completeFromArchive
-            ? _completeFromArchive(jobs, meetings, id)
-            : jobs.generateMinutes(automatic: true),
+            ? _completeFromArchive(
+                jobs,
+                meetings,
+                id,
+                whisperModelId: accurate,
+                correct: s.correctAfter,
+              )
+            : _finishTranscript(
+                jobs,
+                accurateModelId: accurate,
+                correct: s.correctAfter,
+              ),
       );
       return id;
     } catch (e) {
@@ -2300,10 +2715,15 @@ class MeetingSessionController extends Notifier<SessionState> {
   static Future<void> _completeFromArchive(
     MeetingJobsController jobs,
     MeetingRepository meetings,
-    String id,
-  ) async {
+    String id, {
+    String? whisperModelId,
+    bool correct = false,
+  }) async {
     try {
-      if (await jobs.reprocessFromAudio()) {
+      if (await jobs.reprocessFromAudio(whisperModelId: whisperModelId)) {
+        if (correct && jobs.isMounted) {
+          await _safe(() => jobs.correctTranscript(automatic: true));
+        }
         await jobs.generateMinutes(automatic: true);
         return;
       }
@@ -2311,6 +2731,29 @@ class MeetingSessionController extends Notifier<SessionState> {
       // Fall through: mark the meeting.
     }
     await _safe(() => meetings.setError(id, kIncompleteTranscriptAr));
+  }
+
+  /// After a normal stop: the accurate on-device pass over the recording
+  /// when the live drafts came from a faster model (a failure keeps the
+  /// drafts), the optional dialect post-correction, then the minutes.
+  static Future<void> _finishTranscript(
+    MeetingJobsController jobs, {
+    String? accurateModelId,
+    bool correct = false,
+  }) async {
+    if (accurateModelId == null && !correct) {
+      await jobs.generateMinutes(automatic: true);
+      return;
+    }
+    if (accurateModelId != null) {
+      await _safe(
+        () => jobs.reprocessFromAudio(whisperModelId: accurateModelId),
+      );
+    }
+    if (correct && jobs.isMounted) {
+      await _safe(() => jobs.correctTranscript(automatic: true));
+    }
+    if (jobs.isMounted) await jobs.generateMinutes(automatic: true);
   }
 
   /// True while [stop] is waiting for the remaining transcription and the

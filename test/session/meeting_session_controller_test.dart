@@ -11,6 +11,7 @@ import 'package:insato/data/secure_settings.dart';
 import 'package:insato/session/meeting_session_controller.dart';
 import 'package:insato/session/post_processor.dart';
 import 'package:insato/session/providers.dart';
+import 'package:insato/speech/final_pass.dart';
 
 import 'fakes.dart';
 
@@ -199,6 +200,28 @@ void main() {
       after.every((s) => s.centroid != null && s.embeddingCount >= 2),
       isTrue,
     );
+  });
+
+  test('two-pass: cloud text replaces the drafts before minutes', () async {
+    await consent();
+    final batches = <int>[];
+    engines.finalTranscribers = () => [
+      _CloudFinal(batches),
+    ];
+    final c = controller();
+    final id = await c.start();
+    await speak([0, 1, 0]);
+    final stopped = await c.stop();
+    expect(stopped, id);
+    final segs = await SegmentRepository(db).getForMeeting(id);
+    expect(segs.map((s) => s.text), [
+      'نهائي 0',
+      'نهائي 1',
+      'نهائي 2',
+    ]);
+    expect(segs.first.language, 'ar-egyptian');
+    expect(batches.fold<int>(0, (a, b) => a + b), 3);
+    expect(state().draftSegmentIds, isEmpty);
   });
 
   test('generates minutes automatically when a key exists', () async {
@@ -723,4 +746,30 @@ void main() {
       );
     });
   });
+}
+
+class _CloudFinal implements BatchTranscriber {
+  _CloudFinal(this.batches);
+  final List<int> batches;
+
+  @override
+  String get name => 'cloud-fake';
+
+  @override
+  int get maxBatchMs => 60000;
+
+  @override
+  Future<List<AsrResult?>> transcribeBatch(List<SpeechSegment> segments) async {
+    batches.add(segments.length);
+    return [
+      for (var i = 0; i < segments.length; i++)
+        AsrResult(
+          text: 'نهائي ${batches.fold<int>(0, (a, b) => a + b) - segments.length + i}',
+          language: 'ar-egyptian',
+        ),
+    ];
+  }
+
+  @override
+  Future<void> dispose() async {}
 }

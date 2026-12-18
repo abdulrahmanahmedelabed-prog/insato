@@ -12,7 +12,12 @@ void main() {
       expect(d.asrEngine, 'local');
       expect(d.usesLocalAsr, isTrue);
       expect(d.whisperModelId, 'whisper-turbo');
-      expect(d.languageHint, isNull);
+      // Arabic-first (v1.2): new installs speak Arabic.
+      expect(d.languageHint, 'ar');
+      expect(d.spokenLanguages, ['ar']);
+      expect(d.meetingDialect, 'auto');
+      expect(d.dialectCorrection, isFalse);
+      expect(d.fastLiveDrafts, isTrue);
       expect(d.keepAudio, isTrue);
       expect(d.matchThreshold, 0.55);
       expect(d.consentAcknowledged, isFalse);
@@ -28,14 +33,60 @@ void main() {
       expect(AppSettingsData.fromMap(const {}), d);
     });
 
+    test('spoken languages migrate from the legacy single hint', () {
+      // Former "automatic" (no row) → Arabic.
+      expect(AppSettingsData.fromMap(const {}).spokenLanguages, ['ar']);
+      // A single stored language → that language.
+      expect(
+        AppSettingsData.fromMap(const {AppSettings.kLanguageHint: 'en'})
+            .spokenLanguages,
+        ['en'],
+      );
+      // The new row wins over the legacy one.
+      final m = AppSettingsData.fromMap(const {
+        AppSettings.kLanguageHint: 'en',
+        AppSettings.kSpokenLanguages: 'ar,en,fr',
+      });
+      expect(m.spokenLanguages, ['ar', 'en', 'fr']);
+      expect(m.languageHint, isNull);
+      final any = AppSettingsData.fromMap(const {
+        AppSettings.kSpokenLanguages: 'any',
+      });
+      expect(any.spokenLanguages, isEmpty);
+      expect(any.languageHint, isNull);
+      // Round trip keeps the order; "any" is stored explicitly.
+      expect(
+        AppSettingsData.fromMap(m.toMap()).spokenLanguages,
+        ['ar', 'en', 'fr'],
+      );
+      expect(any.toMap()[AppSettings.kSpokenLanguages], 'any');
+      expect(m.toMap().containsKey(AppSettings.kLanguageHint), isFalse);
+    });
+
+    test('dialect and engine settings', () {
+      final d = AppSettingsData.fromMap(const {
+        AppSettings.kMeetingDialect: 'Egyptian',
+        AppSettings.kAsrEngine: 'gemini',
+        AppSettings.kDialectCorrection: 'true',
+      });
+      expect(d.meetingDialect, 'egyptian');
+      expect(d.usesGeminiAsr, isTrue);
+      expect(d.dialectCorrection, isTrue);
+      expect(
+        AppSettingsData.fromMap(const {AppSettings.kMeetingDialect: 'x'})
+            .meetingDialect,
+        'auto',
+      );
+    });
+
     test('copyWith and equality', () {
       const d = AppSettingsData();
-      final c = d.copyWith(asrEngine: 'cloud', languageHint: 'ar');
+      final c = d.copyWith(asrEngine: 'cloud', spokenLanguages: const ['ar']);
       expect(c.asrEngine, 'cloud');
       expect(c.languageHint, 'ar');
       expect(c.whisperModelId, d.whisperModelId);
       expect(c == d, isFalse);
-      expect(c.copyWith(clearLanguageHint: true).languageHint, isNull);
+      expect(c.copyWith(spokenLanguages: const []).languageHint, isNull);
       expect(d.copyWith(), d);
       expect(d.copyWith().hashCode, d.hashCode);
     });
@@ -59,7 +110,7 @@ void main() {
       final d = const AppSettingsData().copyWith(
         asrEngine: 'cloud',
         whisperModelId: 'whisper-small',
-        languageHint: 'fr',
+        spokenLanguages: const ['fr'],
         keepAudio: false,
         matchThreshold: 0.62,
         consentAcknowledged: true,
@@ -169,13 +220,16 @@ void main() {
 
     test('preferenceKeys covers every key written by save', () {
       final full = AppSettingsData.defaults.copyWith(
-        languageHint: 'ar',
+        spokenLanguages: const ['ar'],
         localLlmModelId: 'qwen',
         serverModel: 'llama',
         inputDeviceId: 'usb-mic',
         groqModel: 'openai/gpt-oss-120b',
       );
-      expect(AppSettings.preferenceKeys.toSet(), full.toMap().keys.toSet());
+      expect(
+        AppSettings.preferenceKeys.toSet(),
+        {...full.toMap().keys, AppSettings.kLanguageHint},
+      );
     });
 
     test('setters validate input', () {
@@ -191,11 +245,28 @@ void main() {
 
     test('save writes a full snapshot', () async {
       final d = AppSettingsData.defaults
-          .copyWith(languageHint: 'de', keepAudio: false);
+          .copyWith(spokenLanguages: const ['de'], keepAudio: false);
       await settings.save(d);
       expect(await settings.load(), d);
-      await settings.save(d.copyWith(clearLanguageHint: true));
+      await settings.save(d.copyWith(spokenLanguages: const []));
       expect(await settings.languageHint, isNull);
+      expect((await settings.load()).spokenLanguages, isEmpty);
+    });
+
+    test('migration: legacy rows become spoken languages once', () async {
+      await settings.setLanguageHint('fr');
+      expect((await settings.load()).spokenLanguages, ['fr']);
+      await settings.setSpokenLanguages(['ar', 'en']);
+      final rows = {
+        for (final r in await db.select(db.settings).get()) r.key: r.value,
+      };
+      expect(rows[AppSettings.kSpokenLanguages], 'ar,en');
+      expect(rows.containsKey(AppSettings.kLanguageHint), isFalse);
+      await settings.setSpokenLanguages(const []);
+      expect((await settings.load()).spokenLanguages, isEmpty);
+      await settings.setMeetingDialect('gulf');
+      expect((await settings.load()).meetingDialect, 'gulf');
+      expect(() => settings.setMeetingDialect('martian'), throwsArgumentError);
     });
 
     test('watch emits distinct snapshots', () async {

@@ -16,6 +16,7 @@ import '../../ui/actions.dart';
 import '../../ui/format.dart';
 import '../../ui/screens/meeting_transcript_tab.dart' show showSegmentSheet;
 import '../../ui/strings_ar.dart';
+import '../../ui/transcription_strings.dart';
 import '../../ui/widgets/common.dart';
 import '../../ui/widgets/speaker_avatar.dart';
 import 'evidence_controller.dart';
@@ -445,10 +446,9 @@ class EvidenceSegmentLine extends StatelessWidget {
           ].join(' ')
         : segment.text;
     final dir = detectTextDirection(shown);
-    final lang = segment.language;
-    final langName = unintelligible || lang == null || lang.startsWith('ar')
+    final langName = unintelligible
         ? null
-        : S.languageName(lang);
+        : AsrS.segmentLanguageLabel(segment.language, S.languageName);
     final baseStyle = unintelligible
         ? theme.textTheme.bodyLarge?.copyWith(
             fontStyle: FontStyle.italic,

@@ -127,6 +127,15 @@ const String kMultiDeviceLogKeyPrefix = 'multi_device_log:';
 /// with the meeting.
 const String kImportInfoKeyPrefix = 'import_info:';
 
+/// Settings key prefix of a meeting's spoken languages / dialect override
+/// (`lib/data/meeting_speech_prefs.dart`), deleted with the meeting.
+const String kMeetingSpeechKeyPrefix = 'meeting_speech:';
+
+/// Settings key prefix of the original texts of a meeting's dialect
+/// post-correction (undo; `lib/speech/dialect_correction.dart`), deleted
+/// with the meeting.
+const String kAsrCorrectionUndoKeyPrefix = 'asr_correction_undo:';
+
 /// Settings key prefix of a phone-call meeting's log (call mode, side of
 /// each segment; `lib/features/phone_call/phone_call_log.dart`), deleted
 /// with the meeting.
@@ -490,6 +499,13 @@ class MeetingRepository {
     await (_db.delete(_db.settings)
           ..where((s) => s.key.equals('$kImportInfoKeyPrefix$id')))
         .go();
+    // v1.2: spoken-language override and dialect-correction undo data.
+    await (_db.delete(_db.settings)..where(
+          (s) =>
+              s.key.equals('$kMeetingSpeechKeyPrefix$id') |
+              s.key.equals('$kAsrCorrectionUndoKeyPrefix$id'),
+        ))
+        .go();
     // Phone-call mode: call mode and the side of each segment.
     await (_db.delete(_db.settings)
           ..where((s) => s.key.equals('$kPhoneCallLogKeyPrefix$id')))
@@ -747,6 +763,27 @@ class SegmentRepository {
     final n = await (_db.update(_db.segments)
           ..where((s) => s.id.equals(segmentId)))
         .write(SegmentsCompanion(kind: Value(kind.wire)));
+    return n > 0;
+  }
+
+  /// Stores a (re-)transcription of one segment: [text], [kind], [language]
+  /// and [asrConfidence] (null clears it). The speaker is not touched.
+  /// Returns true if the segment existed.
+  Future<bool> applyTranscription(
+    String segmentId, {
+    required String text,
+    required SegmentKind kind,
+    String? language,
+    double? asrConfidence,
+  }) async {
+    final n = await (_db.update(_db.segments)
+          ..where((s) => s.id.equals(segmentId)))
+        .write(SegmentsCompanion(
+      body: Value(text),
+      kind: Value(kind.wire),
+      language: Value(language),
+      asrConfidence: Value(asrConfidence),
+    ));
     return n > 0;
   }
 

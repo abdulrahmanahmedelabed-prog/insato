@@ -30,6 +30,15 @@
 - **تفريغ سحابي مجاني اختياري** عبر Groq Whisper (`whisper-large-v3` أو
   `whisper-large-v3-turbo`) لمن يقبل إرسال الصوت إلى مزوّد الخدمة؛ وإذا نفدت
   الحصة المجانية أثناء الاجتماع يكمل إنصاتو التفريغ على الجهاز.
+- **العربية أولاً (1.2)**: لغة الكلام الافتراضية العربية؛ يمكن اختيار أكثر من
+  لغة (الأولى أساسية) فيُقيَّد اكتشاف Whisper بها ويُعاد التفريغ باللغة الأساسية
+  إن خرج نص بحروف لاتينية لكلام عربي، أو «أي لغة (أقل دقة)». **لهجة الاجتماع**
+  (فلسطينية/غزّية، شامية، مصرية، خليجية، عراقية، يمنية، سودانية، ليبية، تونسية،
+  جزائرية، مغربية، أو تلقائي) توجّه التفريغ السحابي، وتظهر في النص بدل وسم لغة خاطئ.
+- **تفريغ Gemini المجاني (الأدق للعربية)**: مسودة فورية على الجهاز أثناء
+  الاجتماع ثم يستبدلها نص Gemini على دفعات، ويُكمَل الباقي بعد الإيقاف قبل المحضر؛
+  و«إعادة التفريغ بدقة أعلى» لاجتماع محفوظ، و«تصحيح أخطاء التفريغ باللهجة»
+  الاختياري مع إمكانية التراجع.
 - **تمييز المتحدثين بالصوت**: تعيين فوري أثناء التسجيل، ثم تحسين نهائي بعد
   الإيقاف (تجميع هرمي للبصمات).
 - **مكتبة أصوات دائمة**: إعادة التسمية والدمج وتصحيح مقطع واحد ونسيان بصمة.
@@ -317,6 +326,17 @@ language**, transcribes it, identifies speakers **by voice**, and writes
   or `whisper-large-v3-turbo`), when sending audio to a provider is
   acceptable; if the free quota runs out during a meeting, Insato finishes it
   on the device.
+- **Arabic-first (1.2)**: spoken language defaults to Arabic; several
+  languages can be selected (first = primary: Whisper's detection is
+  restricted to them, and Latin output for Arabic speech is re-decoded), or
+  "any language (less accurate)". A **meeting dialect** (Palestinian/Gazan,
+  Levantine, Egyptian, Gulf, Iraqi, Yemeni, Sudanese, Libyan, Tunisian,
+  Algerian, Moroccan or automatic) steers cloud transcription and is shown in
+  the transcript instead of a wrong language label.
+- **Free Gemini transcription (most accurate for Arabic)**: a fast on-device
+  draft live, replaced batch by batch by Gemini's text, finished after Stop
+  before the minutes; "re-transcribe with higher accuracy" for saved
+  meetings and an optional dialect-aware post-correction with undo.
 - **Voice-based diarization**: online assignment while recording, offline
   agglomerative refinement after stopping.
 - **Persistent voice library**: rename, merge, reassign a segment, forget a

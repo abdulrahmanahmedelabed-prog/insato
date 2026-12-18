@@ -14,7 +14,12 @@ import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 import '../core/errors.dart';
 import '../core/interfaces.dart';
 import '../core/models.dart';
+import 'language_policy.dart';
 import 'model_catalog.dart';
+
+/// Whisper task of every on-device decode. Always `transcribe`: Whisper's
+/// `translate` task would turn Arabic speech into English text.
+const String kWhisperTask = 'transcribe';
 
 bool _bindingsReady = false;
 
@@ -28,10 +33,25 @@ void ensureSherpaBindings() {
   _bindingsReady = true;
 }
 
-/// Inference threads for one heavy model: `min(4, max(1, cores - 1))`.
-int recommendedThreadCount([int? processors]) {
+/// Inference threads for one heavy model.
+///
+/// Phones / tablets (and the default when [desktop] is false):
+/// `min(4, max(1, cores - 1))` — big.LITTLE SoCs have about four fast
+/// cores, and one is left to the UI and audio capture.
+///
+/// Desktops: ONNX Runtime scales with *physical* cores; Dart only reports
+/// logical processors, so from 8 logical processors on (SMT / Hyper-Threading
+/// is the norm there) half of them are counted. One core is left for the UI
+/// and capture on small machines; at most 8 threads.
+int recommendedThreadCount([int? processors, bool? desktop]) {
   final n = processors ?? Platform.numberOfProcessors;
-  return math.min(4, math.max(1, n - 1));
+  final isDesktop = desktop ??
+      (processors == null &&
+          (Platform.isWindows || Platform.isLinux || Platform.isMacOS));
+  if (!isDesktop) return math.min(4, math.max(1, n - 1));
+  final physical = n >= 8 ? n ~/ 2 : n;
+  final spare = physical > 4 ? 0 : 1;
+  return math.max(1, math.min(8, physical - spare));
 }
 
 /// [AsrEngine] running a multilingual Whisper model through sherpa-onnx.
@@ -82,7 +102,7 @@ class SherpaAsrEngine implements AsrEngine {
           encoder: paths.encoder,
           decoder: paths.decoder,
           language: language,
-          task: 'transcribe',
+          task: kWhisperTask,
           // -1 = sherpa-onnx's default tail padding for Whisper, tuned
           // upstream; short segments are additionally padded here.
           tailPaddings: -1,
@@ -147,21 +167,10 @@ class SherpaAsrEngine implements AsrEngine {
       stream.acceptWaveform(samples: audio, sampleRate: kSampleRate);
       _recognizer!.decode(stream);
       final result = _recognizer!.getResult(stream);
-      final text = WhisperOutputFilter.clean(result.text);
-      if (text.isEmpty) {
-        // Voiced audio without usable text (F17): kept as unintelligible
-        // speech by the pipeline, never dropped.
-        return AsrResult(
-          text: '',
-          language: normalizeWhisperLanguage(result.lang),
-          rejection: result.text.trim().isEmpty
-              ? AsrRejection.noText
-              : AsrRejection.filtered,
-        );
-      }
-      return AsrResult(
-        text: text,
-        language: normalizeWhisperLanguage(result.lang) ?? hint,
+      return whisperResultToAsr(
+        rawText: result.text,
+        reportedLanguage: result.lang,
+        decodedWith: hint,
       );
     } catch (e) {
       throw AsrException(
@@ -184,6 +193,57 @@ class SherpaAsrEngine implements AsrEngine {
 // ---------------------------------------------------------------------------
 // Pure helpers (unit-tested).
 // ---------------------------------------------------------------------------
+
+/// Turns a Whisper decode ([rawText], the language Whisper [reportedLanguage]
+/// and the language forced for decoding, [decodedWith]; null = detected)
+/// into an [AsrResult]:
+///
+/// * the text passes [WhisperOutputFilter]; an output removed entirely is
+///   [AsrRejection.filtered], an empty one [AsrRejection.noText] (both kept
+///   as unintelligible speech by the pipeline, F17);
+/// * Latin-only output while decoding Arabic ([isForeignScriptOutput]) is a
+///   hallucination / transliteration: [AsrRejection.filtered];
+/// * the language label follows the text's script and the decoding
+///   language ([resolveSegmentLanguage]) — Arabic-script text is never
+///   labelled English.
+AsrResult whisperResultToAsr({
+  required String rawText,
+  String? reportedLanguage,
+  String? decodedWith,
+  double? confidence,
+}) {
+  final reported = normalizeWhisperLanguage(reportedLanguage);
+  final decoded = normalizeLanguageCode(decodedWith);
+  final text = WhisperOutputFilter.clean(rawText);
+  if (text.isEmpty) {
+    return AsrResult(
+      text: '',
+      language: decoded ?? reported,
+      confidence: confidence,
+      rejection: rawText.trim().isEmpty
+          ? AsrRejection.noText
+          : AsrRejection.filtered,
+    );
+  }
+  final effective = decoded ?? reported;
+  if (isForeignScriptOutput(text: text, decodingLanguage: effective)) {
+    return AsrResult(
+      text: '',
+      language: effective,
+      confidence: confidence,
+      rejection: AsrRejection.filtered,
+    );
+  }
+  return AsrResult(
+    text: text,
+    language: resolveSegmentLanguage(
+      reported: reported,
+      decodedWith: decoded,
+      text: text,
+    ),
+    confidence: confidence,
+  );
+}
 
 /// RMS level of [samples] in dBFS (-120 for silence).
 double rmsDbfs(Float32List samples) {
@@ -338,7 +398,14 @@ abstract final class WhisperOutputFilter {
     '.',
     'اشتركوا',
     'اشترك',
+    'اشتركوا في',
+    'اشترك في',
+    'اشتركوا معنا',
   };
+
+  // A 2–3 letter unit looping inside a word («هاتهوهوهوهو»).
+  static final RegExp _syllableLoop =
+      RegExp(r'(\p{L}{2,3})\1{3,}', unicode: true);
 
   // Splits after sentence punctuation followed by whitespace (never inside
   // numbers such as `3.5` or domains).
@@ -367,12 +434,18 @@ abstract final class WhisperOutputFilter {
     s = _collapseWhitespace(kept.join(' '));
 
     s = collapseRepetitions(s);
+    s = s.replaceAllMapped(_syllableLoop, (m) => m.group(1)!);
     s = s.replaceAllMapped(
         RegExp(r'([^\p{N}\s])\1{9,}', unicode: true), (m) => m.group(1)! * 3);
     s = _collapseWhitespace(s);
 
-    if (_wholeOutputHallucinations.contains(s.toLowerCase())) return '';
+    final bare = s.toLowerCase().replaceAll(RegExp(r'[.!?؟،,]+$'), '').trim();
+    if (_wholeOutputHallucinations.contains(s.toLowerCase()) ||
+        _wholeOutputHallucinations.contains(bare)) {
+      return '';
+    }
     if (!_hasContent.hasMatch(s)) return '';
+    if (_isStutter(s)) return '';
     return s;
   }
 
@@ -407,6 +480,23 @@ abstract final class WhisperOutputFilter {
       }
     }
     return words.join(' ');
+  }
+
+  /// Babble such as «هم هم هم ه»: three or more words that are all the
+  /// same two-letter syllable plus a cut-off fragment of it.
+  static bool _isStutter(String s) {
+    final keys = s
+        .split(RegExp(r'\s+'))
+        .map(_wordKey)
+        .where((k) => k.isNotEmpty)
+        .toList();
+    if (keys.length < 3) return false;
+    final distinct = keys.toSet();
+    final main = distinct.where((k) => k.length >= 2).toSet();
+    if (main.length != 1 || main.first.length > 2) return false;
+    final unit = main.first;
+    // A cut-off fragment («ه») marks babble; «لا لا لا» is real speech.
+    return distinct.length > 1 && distinct.every((k) => unit.startsWith(k));
   }
 
   static String _wordKey(String w) =>

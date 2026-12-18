@@ -328,8 +328,11 @@ class ProcessingIsolate {
   /// Queues [segment]; completes with its [ProcessedSegment] once all
   /// earlier segments are done. [languageHint] overrides the configured hint
   /// for this segment. Throws [AsrException] / [ModelException] on failure.
+  ///
+  /// With [embed] false no voice embedding is computed (a second decode of
+  /// a segment in another language reuses the first one's embedding).
   Future<ProcessedSegment> process(SpeechSegment segment,
-      {String? languageHint}) {
+      {String? languageHint, bool embed = true}) {
     if (isClosed) {
       return Future.error(
           const AsrException('تم إيقاف المعالجة؛ لا يمكن إضافة مقاطع جديدة.'));
@@ -346,6 +349,7 @@ class ProcessingIsolate {
       'samples': TransferableTypedData.fromList(
           [s.buffer.asUint8List(s.offsetInBytes, s.lengthInBytes)]),
       'lang': languageHint,
+      'embed': embed,
     });
     return pending.completer.future;
   }
@@ -551,12 +555,14 @@ Future<Map<String, Object?>> _processOne(
     }
     Float32List? embedding;
     String? embeddingError;
-    try {
-      embedding = await engines.embedder.embed(samples);
-    } on InsatoException catch (e) {
-      embeddingError = e.messageAr;
-    } catch (_) {
-      embeddingError = 'تعذّر استخراج البصمة الصوتية لهذا المقطع.';
+    if (msg['embed'] != false) {
+      try {
+        embedding = await engines.embedder.embed(samples);
+      } on InsatoException catch (e) {
+        embeddingError = e.messageAr;
+      } catch (_) {
+        embeddingError = 'تعذّر استخراج البصمة الصوتية لهذا المقطع.';
+      }
     }
     return {
       'type': 'result',

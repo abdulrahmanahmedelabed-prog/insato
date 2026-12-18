@@ -8,6 +8,7 @@ import '../../core/models.dart';
 import '../../core/time_format.dart';
 import '../format.dart';
 import '../strings_ar.dart';
+import '../transcription_strings.dart';
 import 'common.dart';
 import 'speaker_avatar.dart';
 
@@ -23,7 +24,12 @@ class TranscriptView extends StatelessWidget {
     this.controller,
     this.padding = const EdgeInsets.fromLTRB(16, 8, 16, 96),
     this.header,
+    this.draftIds = const {},
   });
+
+  /// Two-pass transcription: segments still showing the on-device draft
+  /// (shown subtly dimmed with a «مسودة» marker).
+  final Set<String> draftIds;
 
   /// Segments (any order).
   final List<TranscriptSegment> segments;
@@ -63,6 +69,7 @@ class TranscriptView extends StatelessWidget {
           speaker: turn.speakerId == null ? null : speakersById[turn.speakerId],
           onSegmentTap: onSegmentTap,
           onSpeakerTap: onSpeakerTap,
+          draftIds: draftIds,
         );
       },
     );
@@ -78,7 +85,11 @@ class TranscriptTurnTile extends StatelessWidget {
     required this.speaker,
     this.onSegmentTap,
     this.onSpeakerTap,
+    this.draftIds = const {},
   });
+
+  /// Segments still showing a draft.
+  final Set<String> draftIds;
 
   /// The turn.
   final TranscriptTurn turn;
@@ -141,6 +152,7 @@ class TranscriptTurnTile extends StatelessWidget {
                     key: ValueKey(seg.id),
                     segment: seg,
                     speakerName: sp?.name ?? S.unknownSpeaker,
+                    isDraft: draftIds.contains(seg.id),
                     onTap: onSegmentTap == null
                         ? null
                         : () => onSegmentTap!(seg),
@@ -160,11 +172,13 @@ class _SegmentText extends StatelessWidget {
     required this.segment,
     required this.speakerName,
     this.onTap,
+    this.isDraft = false,
   });
 
   final TranscriptSegment segment;
   final String speakerName;
   final VoidCallback? onTap;
+  final bool isDraft;
 
   @override
   Widget build(BuildContext context) {
@@ -180,14 +194,14 @@ class _SegmentText extends StatelessWidget {
           ].join(' ')
         : segment.text;
     final dir = detectTextDirection(shown);
-    final lang = segment.language;
-    final langName = unintelligible || lang == null || lang.startsWith('ar')
+    final langName = unintelligible
         ? null
-        : S.languageName(lang);
+        : AsrS.segmentLanguageLabel(segment.language, S.languageName);
     return Semantics(
       button: onTap != null,
       label: '$speakerName'
-          '${segment.isSpeakerUncertain ? '، ${S.speakerUncertain}' : ''}، '
+          '${segment.isSpeakerUncertain ? '، ${S.speakerUncertain}' : ''}'
+          '${isDraft ? '، ${AsrS.draft}' : ''}، '
           '${formatTimestamp(segment.startMs)}: $shown',
       excludeSemantics: true,
       onTap: onTap,
@@ -210,9 +224,14 @@ class _SegmentText extends StatelessWidget {
                           fontStyle: FontStyle.italic,
                           color: scheme.onSurfaceVariant,
                         )
+                      : isDraft
+                      ? theme.textTheme.bodyLarge?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        )
                       : theme.textTheme.bodyLarge,
                 ),
-                if (langName != null ||
+                if (isDraft ||
+                    langName != null ||
                     segment.speakerLocked ||
                     segment.isSpeakerUncertain)
                   Padding(
@@ -220,6 +239,15 @@ class _SegmentText extends StatelessWidget {
                     child: Wrap(
                       spacing: 8,
                       children: [
+                        if (isDraft)
+                          Text(
+                            AsrS.draft,
+                            key: const ValueKey('draft-marker'),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                              fontStyle: FontStyle.italic,
+                            ),
+                          ),
                         if (langName != null)
                           Text(
                             langName,

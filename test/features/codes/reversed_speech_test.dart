@@ -217,7 +217,7 @@ void main() {
           speakers: speakers,
           findings: findings,
           enginesFactory: factory,
-          loadSettings: () async => const AppSettingsData(languageHint: 'ar'),
+          loadSettings: () async => const AppSettingsData(spokenLanguages: ['ar']),
           resolveRecording: paths.resolveRecording,
           isMeetingActive: (id) => active && id == meetingId,
           clock: () => DateTime.utc(2026, 11, 19),

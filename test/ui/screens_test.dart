@@ -2,12 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:insato/core/interfaces.dart';
 import 'package:insato/data/repositories.dart';
 import 'package:insato/data/secure_settings.dart';
+import 'package:insato/features/groq/groq_settings.dart';
 import 'package:insato/features/groq/strings.dart';
 import 'package:insato/ui/screens/models_screen.dart';
 import 'package:insato/ui/screens/settings_screen.dart';
 import 'package:insato/ui/screens/speakers_screen.dart';
 import 'package:insato/ui/services/connection_tester.dart';
 import 'package:insato/ui/strings_ar.dart';
+import 'package:insato/ui/transcription_strings.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'harness.dart';
@@ -84,14 +86,15 @@ void main() {
       final env = UiTestEnv();
       await pumpScreen(t, env, const SettingsScreen());
       await t.scrollUntilVisible(
-        find.text(S.asrCloud),
+        find.text(AsrS.engineGroq),
         200,
         scrollable: vertical(),
       );
+      expect(find.text(AsrS.engineGemini), findsOneWidget);
       expect(find.text(S.whisperModel), findsOneWidget);
-      await t.ensureVisible(find.text(S.asrCloud));
+      await t.ensureVisible(find.text(AsrS.engineGroq));
       await t.pump();
-      await t.tap(find.text(S.asrCloud));
+      await t.tap(find.text(AsrS.engineGroq));
       await settle(t, rounds: 10);
       final s = await env.run(t, () => AppSettings(env.db).load());
       expect(s.asrEngine, AppSettingsData.asrCloud);
@@ -102,8 +105,13 @@ void main() {
       expect(find.text(S.whisperFallbackNote), findsOneWidget);
 
       // Accepting the transcription notice is stored.
-      await t.ensureVisible(find.text(S.geminiPrivacyAccept).last);
-      await t.tap(find.text(S.geminiPrivacyAccept).last);
+      final accept = find.descendant(
+        of: find.byType(GroqAsrSettings),
+        matching: find.text(S.geminiPrivacyAccept),
+      );
+      await t.ensureVisible(accept);
+      await t.pumpAndSettle();
+      await t.tap(accept);
       await settle(t, rounds: 10);
       expect(
         (await env.run(t, () => AppSettings(env.db).load()))
@@ -113,23 +121,33 @@ void main() {
       await env.dispose(t);
     });
 
-    testWidgets('choosing a language hint stores it', (t) async {
+    testWidgets('spoken languages: multi-select, primary, any', (t) async {
       setScreenSize(t, kPhone);
       final env = UiTestEnv();
       await pumpScreen(t, env, const SettingsScreen());
-      await t.scrollUntilVisible(
-        find.text(S.languageHint),
-        200,
-        scrollable: vertical(),
-      );
-      await t.ensureVisible(find.text(S.languageHint));
+      final addEn = find.byKey(const ValueKey('lang-add-en'));
+      await t.scrollUntilVisible(addEn, 200, scrollable: vertical());
+      await t.ensureVisible(addEn);
       await t.pump();
-      await t.tap(find.text(S.languageHint));
-      await settle(t);
-      await t.tap(find.text('الإنجليزية'));
+      await t.tap(addEn);
       await settle(t, rounds: 10);
-      final s = await env.run(t, () => AppSettings(env.db).load());
-      expect(s.languageHint, 'en');
+      var s = await env.run(t, () => AppSettings(env.db).load());
+      expect(s.spokenLanguages, ['ar', 'en']);
+      expect(s.languageHint, isNull);
+      // Make English the primary language.
+      final en = find.byKey(const ValueKey('lang-selected-en'));
+      await t.ensureVisible(en);
+      await t.tap(en);
+      await settle(t, rounds: 10);
+      s = await env.run(t, () => AppSettings(env.db).load());
+      expect(s.spokenLanguages, ['en', 'ar']);
+      // "Any language" is the explicit last choice.
+      final any = find.byKey(const ValueKey('lang-any'));
+      await t.ensureVisible(any);
+      await t.tap(any);
+      await settle(t, rounds: 10);
+      s = await env.run(t, () => AppSettings(env.db).load());
+      expect(s.spokenLanguages, isEmpty);
       await env.dispose(t);
     });
   });

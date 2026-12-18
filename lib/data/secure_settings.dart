@@ -15,6 +15,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../core/errors.dart';
+import '../speech/arabic_dialects.dart' show ArabicDialect;
+import '../speech/language_policy.dart'
+    show encodeSpokenLanguages, parseSpokenLanguages;
 import 'database.dart';
 import 'repositories.dart';
 
@@ -173,7 +176,10 @@ class AppSettingsData {
   const AppSettingsData({
     this.asrEngine = asrLocal,
     this.whisperModelId = defaultWhisperModelId,
-    this.languageHint,
+    this.spokenLanguages = defaultSpokenLanguages,
+    this.meetingDialect = defaultMeetingDialect,
+    this.dialectCorrection = false,
+    this.fastLiveDrafts = true,
     this.keepAudio = true,
     this.matchThreshold = defaultMatchThreshold,
     this.consentAcknowledged = false,
@@ -201,8 +207,18 @@ class AppSettingsData {
   /// [asrEngine] value for cloud recognition (Groq Whisper, free plan).
   static const String asrCloud = 'cloud';
 
+  /// [asrEngine] value for Gemini transcription (free tier): two-pass — the
+  /// on-device draft is shown live and Gemini's text replaces it.
+  static const String asrGemini = 'gemini';
+
   /// Allowed [asrEngine] values.
-  static const List<String> asrEngines = [asrLocal, asrCloud];
+  static const List<String> asrEngines = [asrLocal, asrCloud, asrGemini];
+
+  /// Default spoken languages of a meeting (owner decision: Arabic first).
+  static const List<String> defaultSpokenLanguages = ['ar'];
+
+  /// Default [meetingDialect] (detected from the speech).
+  static const String defaultMeetingDialect = 'auto';
 
   /// [minutesDetail] value for detailed minutes.
   static const String detailDetailed = 'detailed';
@@ -291,8 +307,34 @@ class AppSettingsData {
   /// Id of the on-device Whisper model (see speech/model_catalog.dart).
   final String whisperModelId;
 
-  /// ISO-639-1 language hint for ASR; null means auto-detect.
-  final String? languageHint;
+  /// Languages spoken in meetings, ordered (first = primary); empty means
+  /// "any language" (no restriction, less accurate). One language forces
+  /// it; several restrict Whisper's per-segment detection to them.
+  final List<String> spokenLanguages;
+
+  /// The language forced for recognition: the only spoken language, or
+  /// null when several (or any) languages are allowed.
+  String? get languageHint =>
+      spokenLanguages.length == 1 ? spokenLanguages.first : null;
+
+  /// Spoken Arabic dialect of meetings (`ArabicDialect.code`, `auto` =
+  /// detected).
+  final String meetingDialect;
+
+  /// [meetingDialect] as an [ArabicDialect].
+  ArabicDialect get dialect =>
+      ArabicDialect.tryParse(meetingDialect) ?? ArabicDialect.auto;
+
+  /// After transcription, suspicious segments are sent to the chosen free
+  /// cloud engine to fix obvious recognition errors in the same dialect
+  /// (originals kept for undo). Off by default; never used with on-device
+  /// transcription only.
+  final bool dialectCorrection;
+
+  /// Live drafts use a faster Whisper model (Small) when it is installed and
+  /// the accurate text comes later (cloud final pass, or the selected model
+  /// over the recording after the meeting).
+  final bool fastLiveDrafts;
 
   /// Whether to keep the WAV recording after processing.
   final bool keepAudio;
@@ -375,6 +417,9 @@ class AppSettingsData {
   /// True when cloud (Groq Whisper) transcription is selected.
   bool get usesCloudAsr => asrEngine == asrCloud;
 
+  /// True when Gemini transcription (two-pass) is selected.
+  bool get usesGeminiAsr => asrEngine == asrGemini;
+
   /// True when the selected minutes engine sends the transcript off the
   /// device to a cloud provider (Gemini or Groq).
   bool get minutesEngineIsCloud => cloudMinutesEngines.contains(minutesEngine);
@@ -384,8 +429,10 @@ class AppSettingsData {
   AppSettingsData copyWith({
     String? asrEngine,
     String? whisperModelId,
-    String? languageHint,
-    bool clearLanguageHint = false,
+    List<String>? spokenLanguages,
+    String? meetingDialect,
+    bool? dialectCorrection,
+    bool? fastLiveDrafts,
     bool? keepAudio,
     double? matchThreshold,
     bool? consentAcknowledged,
@@ -413,8 +460,10 @@ class AppSettingsData {
     return AppSettingsData(
       asrEngine: asrEngine ?? this.asrEngine,
       whisperModelId: whisperModelId ?? this.whisperModelId,
-      languageHint:
-          clearLanguageHint ? null : (languageHint ?? this.languageHint),
+      spokenLanguages: spokenLanguages ?? this.spokenLanguages,
+      meetingDialect: meetingDialect ?? this.meetingDialect,
+      dialectCorrection: dialectCorrection ?? this.dialectCorrection,
+      fastLiveDrafts: fastLiveDrafts ?? this.fastLiveDrafts,
       keepAudio: keepAudio ?? this.keepAudio,
       matchThreshold: matchThreshold ?? this.matchThreshold,
       consentAcknowledged: consentAcknowledged ?? this.consentAcknowledged,
@@ -447,7 +496,10 @@ class AppSettingsData {
   List<Object?> get _fields => [
         asrEngine,
         whisperModelId,
-        languageHint,
+        spokenLanguages.join(','),
+        meetingDialect,
+        dialectCorrection,
+        fastLiveDrafts,
         keepAudio,
         matchThreshold,
         consentAcknowledged,
@@ -485,7 +537,10 @@ class AppSettingsData {
 
   @override
   String toString() => 'AppSettingsData(asrEngine: $asrEngine, '
-      'whisperModelId: $whisperModelId, languageHint: $languageHint, '
+      'whisperModelId: $whisperModelId, spokenLanguages: $spokenLanguages, '
+      'meetingDialect: $meetingDialect, '
+      'dialectCorrection: $dialectCorrection, '
+      'fastLiveDrafts: $fastLiveDrafts, '
       'keepAudio: $keepAudio, matchThreshold: $matchThreshold, '
       'consentAcknowledged: $consentAcknowledged, '
       'minutesDetail: $minutesDetail, '
@@ -531,7 +586,12 @@ class AppSettingsData {
       asrEngine: choice(AppSettings.kAsrEngine, asrEngines, asrLocal),
       whisperModelId:
           nonEmpty(AppSettings.kWhisperModelId, defaultWhisperModelId),
-      languageHint: normalizeLanguageHint(m[AppSettings.kLanguageHint]),
+      spokenLanguages: spokenLanguagesFrom(m),
+      meetingDialect:
+          ArabicDialect.tryParse(m[AppSettings.kMeetingDialect])?.code ??
+              defaultMeetingDialect,
+      dialectCorrection: flag(AppSettings.kDialectCorrection, false),
+      fastLiveDrafts: flag(AppSettings.kFastLiveDrafts, true),
       keepAudio: flag(AppSettings.kKeepAudio, true),
       matchThreshold: (threshold != null && isValidThreshold(threshold))
           ? threshold
@@ -571,7 +631,10 @@ class AppSettingsData {
   Map<String, String> toMap() => {
         AppSettings.kAsrEngine: asrEngine,
         AppSettings.kWhisperModelId: whisperModelId,
-        AppSettings.kLanguageHint: ?languageHint,
+        AppSettings.kSpokenLanguages: encodeSpokenLanguages(spokenLanguages),
+        AppSettings.kMeetingDialect: meetingDialect,
+        AppSettings.kDialectCorrection: dialectCorrection.toString(),
+        AppSettings.kFastLiveDrafts: fastLiveDrafts.toString(),
         AppSettings.kKeepAudio: keepAudio.toString(),
         AppSettings.kMatchThreshold: matchThreshold.toString(),
         AppSettings.kConsentAcknowledged: consentAcknowledged.toString(),
@@ -596,6 +659,21 @@ class AppSettingsData {
         AppSettings.kProfilesFeatureAcknowledged:
             profilesFeatureAcknowledged.toString(),
       };
+
+  /// The spoken languages stored in [m] (see [AppSettings.kSpokenLanguages]).
+  ///
+  /// Migration (v1.2, Arabic-first): without that row the legacy single
+  /// language hint applies — a stored language becomes `[that language]`,
+  /// and the former automatic detection (no row) becomes `[ar]`; the user
+  /// can choose several languages or "any language" afterwards.
+  static List<String> spokenLanguagesFrom(Map<String, String> m) {
+    final stored = parseSpokenLanguages(m[AppSettings.kSpokenLanguages]);
+    if (stored != null) return stored;
+    final legacy = normalizeLanguageHint(m[AppSettings.kLanguageHint]);
+    final parsed = parseSpokenLanguages(legacy);
+    if (parsed != null && parsed.isNotEmpty) return parsed;
+    return defaultSpokenLanguages;
+  }
 
   /// Normalises a language hint: trimmed lowercase ISO-639 code, or null for
   /// blank / `auto`.
@@ -657,8 +735,23 @@ class AppSettings {
   /// Settings-table key for [AppSettingsData.whisperModelId].
   static const String kWhisperModelId = 'whisper_model_id';
 
-  /// Settings-table key for [AppSettingsData.languageHint].
+  /// Settings-table key of the single language hint of versions before
+  /// 1.2 (null row = automatic); read once by
+  /// [AppSettingsData.spokenLanguagesFrom] and removed by [save].
   static const String kLanguageHint = 'language_hint';
+
+  /// Settings-table key for [AppSettingsData.spokenLanguages] (`ar,en` or
+  /// `any`).
+  static const String kSpokenLanguages = 'spoken_languages';
+
+  /// Settings-table key for [AppSettingsData.meetingDialect].
+  static const String kMeetingDialect = 'meeting_dialect';
+
+  /// Settings-table key for [AppSettingsData.dialectCorrection].
+  static const String kDialectCorrection = 'dialect_correction';
+
+  /// Settings-table key for [AppSettingsData.fastLiveDrafts].
+  static const String kFastLiveDrafts = 'fast_live_drafts';
 
   /// Settings-table key for [AppSettingsData.keepAudio].
   static const String kKeepAudio = 'keep_audio';
@@ -820,7 +913,8 @@ class AppSettings {
   /// Selects the ASR engine. Throws [ArgumentError] for unknown values.
   Future<void> setAsrEngine(String engine) {
     if (!AppSettingsData.asrEngines.contains(engine)) {
-      throw ArgumentError.value(engine, 'engine', 'must be local or cloud');
+      throw ArgumentError.value(
+          engine, 'engine', 'must be local, cloud or gemini');
     }
     return _put(kAsrEngine, engine);
   }
@@ -835,14 +929,36 @@ class AppSettings {
     return _put(kWhisperModelId, t);
   }
 
-  /// ASR language hint (null = auto-detect).
+  /// ASR language hint: the only spoken language, else null.
   Future<String?> get languageHint async => (await load()).languageHint;
 
-  /// Sets the ASR language hint; null, blank or `auto` means auto-detect.
+  /// Sets a single spoken language; null, blank or `auto` means "any
+  /// language".
   Future<void> setLanguageHint(String? hint) {
     final n = AppSettingsData.normalizeLanguageHint(hint);
-    return n == null ? _remove(kLanguageHint) : _put(kLanguageHint, n);
+    return setSpokenLanguages(n == null ? const [] : [n]);
   }
+
+  /// Sets the spoken languages (ordered, first = primary; empty = any).
+  Future<void> setSpokenLanguages(List<String> languages) async {
+    await _put(kSpokenLanguages, encodeSpokenLanguages(languages));
+    await _remove(kLanguageHint);
+  }
+
+  /// Sets the meeting dialect (an `ArabicDialect.code`). Throws
+  /// [ArgumentError] for unknown values.
+  Future<void> setMeetingDialect(String code) {
+    final d = ArabicDialect.tryParse(code);
+    if (d == null) throw ArgumentError.value(code, 'code', 'unknown dialect');
+    return _put(kMeetingDialect, d.code);
+  }
+
+  /// Enables or disables the dialect-aware post-correction.
+  Future<void> setDialectCorrection(bool v) =>
+      _put(kDialectCorrection, v.toString());
+
+  /// Enables or disables fast live drafts.
+  Future<void> setFastLiveDrafts(bool v) => _put(kFastLiveDrafts, v.toString());
 
   /// Whether recordings are kept after processing.
   Future<bool> get keepAudio async => (await load()).keepAudio;
@@ -993,6 +1109,10 @@ class AppSettings {
     kAsrEngine,
     kWhisperModelId,
     kLanguageHint,
+    kSpokenLanguages,
+    kMeetingDialect,
+    kDialectCorrection,
+    kFastLiveDrafts,
     kKeepAudio,
     kMatchThreshold,
     kConsentAcknowledged,

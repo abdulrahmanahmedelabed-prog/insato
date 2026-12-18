@@ -7,6 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models.dart';
+import '../../data/meeting_speech_prefs.dart';
+import '../../speech/arabic_dialects.dart';
+import '../../ui/transcription_strings.dart';
+import '../../ui/widgets/speech_settings.dart';
 import '../../session/providers.dart';
 import '../../ui/strings_ar.dart';
 import '../../ui/widgets/common.dart';
@@ -85,6 +89,8 @@ class _MeetingContextPageState extends ConsumerState<MeetingContextPage> {
   );
   late List<GlossaryDraft> _terms = List.of(widget.initial.meetingTerms);
   late String? _template = widget.initial.context.template;
+  late List<String>? _languages = widget.initial.speech.languages;
+  late ArabicDialect? _dialect = widget.initial.speech.dialect;
   String? _agendaError;
   String? _attendeeError;
   bool _closing = false;
@@ -111,6 +117,7 @@ class _MeetingContextPageState extends ConsumerState<MeetingContextPage> {
       clearTemplate: _template == null,
     ),
     meetingTerms: _terms,
+    speech: MeetingSpeechOverride(languages: _languages, dialect: _dialect),
   );
 
   bool get _dirty => !sameSetup(_current, widget.initial);
@@ -305,6 +312,7 @@ class _MeetingContextPageState extends ConsumerState<MeetingContextPage> {
                     onChanged: (_) => setState(() {}),
                   ),
                   ..._termsSection(theme),
+                  ..._speechSection(theme),
                 ],
               ),
             ),
@@ -312,6 +320,43 @@ class _MeetingContextPageState extends ConsumerState<MeetingContextPage> {
         ),
       ),
     );
+  }
+
+  /// v1.2: this meeting's spoken languages and dialect (default: Settings).
+  List<Widget> _speechSection(ThemeData theme) {
+    final settings = ref.watch(appSettingsDataProvider).value;
+    final effective =
+        _languages ?? settings?.spokenLanguages ?? const ['ar'];
+    return [
+      const SectionHeader(AsrS.contextSpeechTitle, icon: Icons.translate_rounded),
+      SwitchListTile(
+        key: const ValueKey('context-speech-override'),
+        contentPadding: EdgeInsets.zero,
+        value: _languages != null,
+        title: const Text(AsrS.contextSpeechOverride),
+        subtitle: Text(
+          AsrS.languagesSummary(
+            effective,
+            (c) => S.languageName(c) ?? c,
+          ),
+        ),
+        onChanged: (v) => setState(
+          () => _languages = v ? List.of(effective) : null,
+        ),
+      ),
+      if (_languages != null)
+        SpokenLanguagesSelector(
+          selected: _languages!,
+          onChanged: (v) => setState(() => _languages = v),
+        ),
+      const SizedBox(height: 12),
+      DialectPicker(
+        value: _dialect,
+        allowFollow: true,
+        onChanged: (d) => setState(() => _dialect = d),
+      ),
+      const SizedBox(height: 8),
+    ];
   }
 
   /// Before a recording: the microphone (F18), the far-field profile and,

@@ -5,6 +5,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
+import '../../data/meeting_speech_prefs.dart';
 import '../../session/providers.dart';
 import 'context_logic.dart';
 import 'glossary_logic.dart';
@@ -66,7 +67,16 @@ class MeetingContextService {
       for (final t in await _glossary.getForMeeting(meeting.id))
         GlossaryDraft.of(t),
     ],
+    speech: await _speechOf(meeting.id),
   );
+
+  Future<MeetingSpeechOverride> _speechOf(String meetingId) async {
+    try {
+      return await _ref.read(meetingSpeechPrefsProvider).get(meetingId);
+    } catch (_) {
+      return MeetingSpeechOverride.none;
+    }
+  }
 
   /// Makes [meetingId]'s stored terms equal [desired].
   Future<void> syncMeetingTerms(
@@ -97,6 +107,7 @@ class MeetingContextService {
           .renameMeeting(meeting.id, title);
     }
     await syncMeetingTerms(meeting.id, s.meetingTerms);
+    await _ref.read(meetingSpeechPrefsProvider).set(meeting.id, s.speech);
   }
 
   /// Starts a recording with [setup] (the caller has obtained the consent
@@ -120,6 +131,7 @@ class MeetingContextService {
             consentGiven: consentGiven,
             context: s.context,
             inputDevice: inputDevice,
+            speech: s.speech,
           );
     } finally {
       upcoming.set(null);

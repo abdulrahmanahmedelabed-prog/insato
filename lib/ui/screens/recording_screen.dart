@@ -36,6 +36,7 @@ import '../../session/meeting_session_controller.dart';
 import '../../session/providers.dart';
 import '../navigation.dart';
 import '../strings_ar.dart';
+import '../transcription_strings.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/dialogs.dart';
@@ -302,6 +303,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
         : TranscriptView(
             segments: segments,
             speakersById: speakersById,
+            draftIds: s.draftSegmentIds,
             controller: _scroll,
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           );
@@ -791,7 +793,10 @@ class _Backlog extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    S.backlog(s.pendingProcessing, s.pendingAudioMs),
+                    s.backlogEta == null
+                        ? S.backlog(s.pendingProcessing, s.pendingAudioMs)
+                        : '${S.backlog(s.pendingProcessing, s.pendingAudioMs)}'
+                              ' — ${AsrS.backlogEta(s.backlogEta!)}',
                     style: theme.textTheme.labelMedium,
                   ),
                 ),

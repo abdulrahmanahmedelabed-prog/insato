@@ -43,17 +43,23 @@ import '../features/official/official_models.dart' show resolveTemplate;
 import '../data/database.dart';
 import '../data/minutes_artifacts.dart';
 import '../data/repositories.dart';
+import '../data/meeting_speech_prefs.dart';
 import '../data/secure_settings.dart';
 import '../diarization/channel_cue.dart';
 import '../diarization/clustering.dart';
 import '../diarization/speaker_tracker.dart';
 import '../diarization/vector_math.dart';
+import '../speech/arabic_dialects.dart' show ArabicDialect;
+import '../speech/asr_outcome.dart';
+import '../speech/dialect_correction.dart' show DialectCorrector;
+import '../speech/final_pass.dart';
 import '../features/voice/voice_devices.dart'
     show knownSpeakerThresholdFor, voiceDeviceAfterLearning;
 import 'meeting_session_controller.dart';
 import 'minutes_engines.dart'
     show MinutesQuotaExhaustedException, runWithMinutesEngine;
 import 'providers.dart';
+import 'transcription_services.dart' show createCorrectionLlm;
 
 /// Minimum speech (ms) of a brand-new automatic speaker before its voiceprint
 /// is saved.
@@ -636,6 +642,29 @@ Map<String, String> decodeVoiceprintLedger(String? json) {
   } on FormatException {
     return {};
   }
+}
+
+/// [s] with the final (cloud) transcription [r] applied: text, kind and
+/// confidence follow [classifyAsrOutcome] (a result judged as silence keeps
+/// the segment as unintelligible speech — its audio was voiced before);
+/// the language label is [r]'s when known.
+TranscriptSegment applyFinalTranscription(TranscriptSegment s, AsrResult r) {
+  final o = classifyAsrOutcome(r);
+  return TranscriptSegment(
+    id: s.id,
+    meetingId: s.meetingId,
+    index: s.index,
+    startMs: s.startMs,
+    endMs: s.endMs,
+    text: o.text,
+    speakerId: s.speakerId,
+    language: r.language ?? s.language,
+    embedding: s.embedding,
+    speakerLocked: s.speakerLocked,
+    kind: o.kind ?? SegmentKind.unintelligible,
+    asrConfidence: o.confidence,
+    speakerConfidence: s.speakerConfidence,
+  );
 }
 
 // ===========================================================================
@@ -1393,10 +1422,21 @@ class PostProcessor {
   /// true the run stops with an [OperationCancelledException] and, like any
   /// failure, leaves the old transcript as it was (used by the recording
   /// import, `lib/features/import_audio/`).
+  ///
+  /// Overrides (v1.2 «إعادة التفريغ بدقة أعلى» and the post-meeting accurate
+  /// pass): [asrEngine] (`AppSettingsData.asr*`), [spokenLanguages],
+  /// [dialect] and [whisperModelId] replace the Settings / per-meeting
+  /// values for this run. With Gemini the audio is transcribed by Gemini
+  /// only (no on-device draft); when Gemini and its fallbacks cannot
+  /// transcribe more than a few segments, the old transcript is kept.
   Future<ReprocessReport> reprocessFromAudio(
     String meetingId, {
     void Function(double progress, String statusAr)? onProgress,
     bool Function()? isCancelled,
+    String? asrEngine,
+    List<String>? spokenLanguages,
+    ArabicDialect? dialect,
+    String? whisperModelId,
   }) async {
     void checkCancelled() {
       if (isCancelled?.call() ?? false) {
@@ -1437,10 +1477,23 @@ class PostProcessor {
     final totalMs = math.max(1, info.duration.inMilliseconds);
 
     final settings = await _settings.load();
-    final request = SessionEngineRequest.fromSettings(settings);
+    MeetingSpeechOverride speech;
+    try {
+      speech = await MeetingSpeechPrefs(_db).get(meetingId);
+    } catch (_) {
+      speech = MeetingSpeechOverride.none;
+    }
+    final request = SessionEngineRequest.fromSettings(
+      settings,
+      asrEngine: asrEngine,
+      spokenLanguages: spokenLanguages ?? speech.languagesFor(settings),
+      dialect: dialect ?? speech.dialectFor(settings),
+    ).withOverrides(draftOnDevice: false, whisperModelId: whisperModelId);
     report(0.01, 'جارٍ تحميل نماذج التعرّف على الكلام…');
     await factory.ensureReady(request);
     final engines = await factory.create(request);
+    final byId = <String, int>{};
+    FinalTranscriptionPass? finalPass;
 
     final known = [
       for (final s in await _speakers.getAll())
@@ -1462,10 +1515,23 @@ class PostProcessor {
       speakers: _speakers,
       segments: _segments,
       sink: (s) async {
+        byId[s.id] = collected.length;
         collected.add(s);
         return s;
       },
+      onStored: engines.finalTranscribers.isEmpty
+          ? null
+          : (stored, audio) => finalPass?.add(stored.id, audio),
     );
+    if (engines.finalTranscribers.isNotEmpty) {
+      finalPass = FinalTranscriptionPass(
+        transcribers: engines.finalTranscribers,
+        sink: (id, r) async {
+          final i = byId[id];
+          if (i != null) collected[i] = applyFinalTranscription(collected[i], r);
+        },
+      );
+    }
     final segmenterDone = Completer<void>();
     Object? segmenterError;
     final sub = engines.segmenter.segments.listen(
@@ -1523,6 +1589,25 @@ class PostProcessor {
         },
       );
       checkCancelled();
+      final fp = finalPass;
+      if (fp != null) {
+        final fr = await fp.finish(
+          onProgress: (done, total) => report(
+            0.8 + 0.1 * (total == 0 ? 1 : done / total),
+            'جارٍ التفريغ الدقيق عبر الخدمة السحابية '
+            '($done من $total مقطع)…',
+          ),
+        );
+        checkCancelled();
+        final attempted = fr.finalized + fr.keptDraft;
+        if (fr.keptDraft > maxToleratedReprocessFailures(attempted)) {
+          throw InsatoException(
+            'تعذّر تفريغ ${fr.keptDraft} من المقاطع عبر الخدمة السحابية '
+            '(الحصة المجانية أو الاتصال)، لذا أُبقي على النص السابق دون '
+            'تغيير. حاول مجدداً لاحقاً.',
+          );
+        }
+      }
       // Never replace a transcript with a partial one: any VAD error means
       // the audio was not fully analysed, and more than a few failed
       // segments (e.g. the network dropped half-way with cloud ASR) mean
@@ -1590,6 +1675,7 @@ class PostProcessor {
       );
     } catch (e) {
       pipeline.abort();
+      finalPass?.abort();
       throw _insato(e, 'تعذّرت إعادة معالجة الاجتماع.');
     } finally {
       await sub.cancel();
@@ -1761,6 +1847,12 @@ enum MeetingJobKind {
 
   /// Speaker refinement.
   refine,
+
+  /// Re-transcription with a more accurate (cloud) engine.
+  retranscribe,
+
+  /// Dialect-aware post-correction (or its undo).
+  correction,
 }
 
 /// Phase of a [MeetingJobState].
@@ -1834,6 +1926,9 @@ class MeetingJobsController extends Notifier<MeetingJobState> {
   final String meetingId;
 
   Future<bool>? _running;
+
+  /// False once the provider was disposed (chained jobs stop then).
+  bool get isMounted => ref.mounted;
 
   @override
   MeetingJobState build() => const MeetingJobState();
@@ -1974,13 +2069,19 @@ class MeetingJobsController extends Notifier<MeetingJobState> {
     });
   }
 
-  /// Re-processes the meeting from its archived audio.
-  Future<bool> reprocessFromAudio() {
+  /// Re-processes the meeting from its archived audio. [whisperModelId]
+  /// replaces the selected on-device model (the post-meeting accurate pass
+  /// after fast live drafts).
+  Future<bool> reprocessFromAudio({String? whisperModelId}) {
     final post = ref.read(postProcessorProvider);
     return _run(MeetingJobKind.reprocess, 'جارٍ إعادة المعالجة…', (
       progress,
     ) async {
-      final r = await post.reprocessFromAudio(meetingId, onProgress: progress);
+      final r = await post.reprocessFromAudio(
+        meetingId,
+        onProgress: progress,
+        whisperModelId: whisperModelId,
+      );
       return MeetingJobState(
         kind: MeetingJobKind.reprocess,
         phase: MeetingJobPhase.succeeded,
@@ -1991,6 +2092,122 @@ class MeetingJobsController extends Notifier<MeetingJobState> {
             : 'اكتملت إعادة المعالجة. يمكنك الآن إعادة إنشاء المحضر.',
       );
     });
+  }
+
+  /// «إعادة التفريغ بدقة أعلى»: re-transcribes the kept audio with the
+  /// cloud [asrEngine] (`AppSettingsData.asrGemini` / `asrCloud`) and the
+  /// given languages / dialect (null = the meeting's), keeping user-locked
+  /// speaker assignments. The minutes are not touched; the UI then offers
+  /// to regenerate them.
+  Future<bool> retranscribe({
+    required String asrEngine,
+    List<String>? spokenLanguages,
+    ArabicDialect? dialect,
+  }) {
+    final post = ref.read(postProcessorProvider);
+    return _run(MeetingJobKind.retranscribe, 'جارٍ إعادة التفريغ بدقة أعلى…', (
+      progress,
+    ) async {
+      final r = await post.reprocessFromAudio(
+        meetingId,
+        onProgress: progress,
+        asrEngine: asrEngine,
+        spokenLanguages: spokenLanguages,
+        dialect: dialect,
+      );
+      return MeetingJobState(
+        kind: MeetingJobKind.retranscribe,
+        phase: MeetingJobPhase.succeeded,
+        progress: 1,
+        noticeAr: r.failedSegments > 0
+            ? 'اكتملت إعادة التفريغ، وتعذّر تفريغ ${r.failedSegments} من '
+                  'المقاطع.'
+            : 'اكتملت إعادة التفريغ بدقة أعلى.',
+      );
+    });
+  }
+
+  /// Dialect-aware post-correction of the transcript (Settings; cloud
+  /// engine the user accepted). With [automatic] (after recording) nothing
+  /// is reported when it is off or not possible. Returns true when it ran.
+  Future<bool> correctTranscript({bool automatic = false}) async {
+    final settings = await ref.read(appSettingsProvider).load();
+    final secure = ref.read(secureSettingsProvider);
+    final engine = await createCorrectionLlm(secure, settings);
+    if (engine == null) {
+      if (!automatic) {
+        _set(
+          const MeetingJobState(
+            kind: MeetingJobKind.correction,
+            phase: MeetingJobPhase.failed,
+            errorAr:
+                'التصحيح باللهجة غير مفعّل، أو لا يوجد محرك سحابي مجاني '
+                'مُعدّ (مفتاح وتنبيه خصوصية مقبول). فعّله من الإعدادات.',
+          ),
+        );
+      }
+      return false;
+    }
+    MeetingSpeechOverride speech;
+    try {
+      speech = await MeetingSpeechPrefs(ref.read(databaseProvider)).get(
+        meetingId,
+      );
+    } catch (_) {
+      speech = MeetingSpeechOverride.none;
+    }
+    try {
+      return await _run(
+        MeetingJobKind.correction,
+        'جارٍ تصحيح أخطاء التفريغ باللهجة…',
+        (progress) async {
+          final r = await DialectCorrector(
+            db: ref.read(databaseProvider),
+            segments: ref.read(segmentRepositoryProvider),
+            llm: engine.llm,
+            dialect: speech.dialectFor(settings),
+            languages: speech.languagesFor(settings),
+          ).run(
+            meetingId,
+            onProgress: (d, t) => progress(
+              t == 0 ? 1 : d / t,
+              'جارٍ تصحيح أخطاء التفريغ باللهجة عبر ${engine.name}…',
+            ),
+          );
+          return MeetingJobState(
+            kind: MeetingJobKind.correction,
+            phase: MeetingJobPhase.succeeded,
+            progress: 1,
+            noticeAr: r.changed == 0
+                ? 'لم يحتج التفريغ إلى تصحيح.'
+                : 'صُحّح ${r.changed} من المقاطع (يمكن التراجع عن التصحيح).',
+          );
+        },
+      );
+    } finally {
+      engine.close();
+    }
+  }
+
+  /// Restores the texts changed by [correctTranscript].
+  Future<bool> undoCorrection() {
+    return _run(
+      MeetingJobKind.correction,
+      'جارٍ التراجع عن التصحيح…',
+      (progress) async {
+        final n = await DialectCorrector(
+          db: ref.read(databaseProvider),
+          segments: ref.read(segmentRepositoryProvider),
+          llm: (_, _, _) async => '',
+        ).undo(meetingId);
+        return MeetingJobState(
+          kind: MeetingJobKind.correction,
+          phase: MeetingJobPhase.succeeded,
+          progress: 1,
+          noticeAr: 'استُعيد النص الأصلي لـ $n من المقاطع.',
+        );
+      },
+    );
   }
 
   /// Re-runs speaker refinement.

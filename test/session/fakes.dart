@@ -21,6 +21,7 @@ import 'package:insato/core/models.dart';
 import 'package:insato/data/database.dart';
 import 'package:insato/data/secure_settings.dart';
 import 'package:insato/session/meeting_session_controller.dart';
+import 'package:insato/speech/final_pass.dart';
 
 /// Embedding dimension of the fake voices.
 const int kFakeDim = 64;
@@ -342,6 +343,9 @@ class FakeEnginesFactory implements SessionEnginesFactory {
   /// Optional custom segmenter builder (e.g. a re-blocking segmenter).
   SpeechSegmenter Function()? segmenterBuilder;
 
+  /// Two-pass transcription: final transcribers of the created engines.
+  List<BatchTranscriber> Function()? finalTranscribers;
+
   @override
   Future<void> ensureReady(SessionEngineRequest request) async {
     final e = notReady;
@@ -364,6 +368,7 @@ class FakeEnginesFactory implements SessionEnginesFactory {
       segmenter: seg,
       processor: InlineSegmentProcessor(asr: asr, embedder: FakeEmbedder()),
       description: 'fake',
+      finalTranscribers: finalTranscribers?.call() ?? const [],
     );
   }
 }

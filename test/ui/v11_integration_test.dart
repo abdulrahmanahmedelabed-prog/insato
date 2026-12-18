@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // The v1.1 features are reachable from the app: shell destinations (tasks,
 // ask), meeting tabs (tasks, codes) with evidence chips on the minutes, the
 // export sheet with Word, the speaker profile and voice enrollment entries,
@@ -211,8 +213,15 @@ void main() {
     await settle(t);
     expect(find.byType(MicDeviceChip), findsOneWidget);
     await t.enterText(find.widgetWithText(TextField, CS.attendeeLabel), 'سارة');
-    await t.ensureVisible(find.byTooltip(CS.addAttendee));
-    await t.pump();
+    // Centre the button (the page is long; aligned to the top it would sit
+    // under the app bar).
+    unawaited(
+      Scrollable.ensureVisible(
+        t.element(find.byTooltip(CS.addAttendee)),
+        alignment: 0.5,
+      ),
+    );
+    await t.pumpAndSettle();
     await t.tap(find.byTooltip(CS.addAttendee));
     await t.pump();
     await t.tap(find.text(CS.startRecording));

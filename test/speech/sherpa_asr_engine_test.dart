@@ -125,7 +125,13 @@ void main() {
       expect(recommendedThreadCount(2), 1);
       expect(recommendedThreadCount(4), 3);
       expect(recommendedThreadCount(16), 4);
-      expect(recommendedThreadCount(), inInclusiveRange(1, 4));
+      expect(recommendedThreadCount(), inInclusiveRange(1, 8));
+      // Desktops count physical cores (half the logical ones from 8 on).
+      expect(recommendedThreadCount(16, true), 8);
+      expect(recommendedThreadCount(8, true), 3);
+      expect(recommendedThreadCount(12, true), 6);
+      expect(recommendedThreadCount(4, true), 3);
+      expect(recommendedThreadCount(32, true), 8);
     });
   });
 

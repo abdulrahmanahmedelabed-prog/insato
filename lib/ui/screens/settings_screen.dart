@@ -27,14 +27,17 @@ import '../../features/system_audio/audio_source_selector.dart'
     show AudioSourceSelector;
 import '../../features/voice/mic_settings.dart' show MicSettingsSection;
 import '../../minutes/gemini_client.dart';
+import '../../speech/arabic_dialects.dart';
 import '../../speech/model_catalog.dart';
 import '../format.dart';
 import '../navigation.dart';
 import '../services/connection_tester.dart';
 import '../strings_ar.dart';
+import '../transcription_strings.dart';
 import '../ui_providers.dart';
 import '../widgets/common.dart';
 import '../widgets/dialogs.dart';
+import '../widgets/speech_settings.dart';
 
 /// App version shown in "about" (keep in sync with pubspec.yaml).
 const String kAppVersion = '1.2.0-beta.2';
@@ -138,45 +141,66 @@ class SettingsScreen extends ConsumerWidget {
 
               // ------------------------------------------------------- ASR
               const SectionHeader(S.sectionAsr, icon: Icons.graphic_eq_rounded),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(
-                    value: AppSettingsData.asrLocal,
-                    label: Text(S.asrLocal),
-                    icon: Icon(Icons.phone_android_rounded),
-                  ),
-                  ButtonSegment(
-                    value: AppSettingsData.asrCloud,
-                    label: Text(S.asrCloud),
-                    icon: Icon(Icons.cloud_outlined),
-                  ),
-                ],
-                selected: {s.asrEngine},
-                onSelectionChanged: (v) =>
-                    _save(context, () => store.setAsrEngine(v.first)),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                s.usesLocalAsr ? S.asrLocalHelper : S.asrCloudHelper,
-                style: muted,
+              _AsrEngineChoice(
+                selected: s.asrEngine,
+                onSelect: (v) => _save(context, () => store.setAsrEngine(v)),
               ),
               const SizedBox(height: 12),
-              if (!s.usesLocalAsr) ...[
+              if (s.usesCloudAsr) ...[
                 GroqAsrSettings(settings: s, save: _save),
                 const SizedBox(height: 12),
                 Text(S.whisperFallbackNote, style: muted),
+              ],
+              if (s.usesGeminiAsr) ...[
+                if (!s.geminiPrivacyAcknowledged)
+                  Text(AsrS.geminiSetupHint, style: muted),
+                const SizedBox(height: 8),
               ],
               _WhisperChoice(
                 selected: s.whisperModelId,
                 onSelect: (id) =>
                     _save(context, () => store.setWhisperModelId(id)),
               ),
-              const SizedBox(height: 4),
-              _LanguageTile(
-                hint: s.languageHint,
-                onSelect: (code) =>
-                    _save(context, () => store.setLanguageHint(code)),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: s.fastLiveDrafts,
+                onChanged: (v) =>
+                    _save(context, () => store.setFastLiveDrafts(v)),
+                title: const Text(AsrS.fastDrafts),
+                subtitle: const Text(AsrS.fastDraftsHelper),
               ),
+              const SizedBox(height: 8),
+              Text(AsrS.languagesTitle, style: theme.textTheme.titleSmall),
+              const SizedBox(height: 4),
+              Text(AsrS.languagesHelper, style: muted),
+              const SizedBox(height: 8),
+              SpokenLanguagesSelector(
+                selected: s.spokenLanguages,
+                onChanged: (v) =>
+                    _save(context, () => store.setSpokenLanguages(v)),
+              ),
+              const SizedBox(height: 16),
+              DialectPicker(
+                key: ValueKey('dialect-${s.meetingDialect}'),
+                value: s.dialect,
+                onChanged: (d) => _save(
+                  context,
+                  () => store.setMeetingDialect(
+                    (d ?? ArabicDialect.auto).code,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(AsrS.dialectHelper, style: muted),
+              if (!s.usesLocalAsr)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: s.dialectCorrection,
+                  onChanged: (v) =>
+                      _save(context, () => store.setDialectCorrection(v)),
+                  title: const Text(AsrS.correction),
+                  subtitle: const Text(AsrS.correctionHelper),
+                ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 value: s.keepAudio,
@@ -933,58 +957,48 @@ class _WhisperChoice extends StatelessWidget {
   }
 }
 
-class _LanguageTile extends StatelessWidget {
-  const _LanguageTile({required this.hint, required this.onSelect});
+class _AsrEngineChoice extends StatelessWidget {
+  const _AsrEngineChoice({required this.selected, required this.onSelect});
 
-  final String? hint;
-  final ValueChanged<String?> onSelect;
-
-  Future<void> _pick(BuildContext context) async {
-    final picked = await showDialog<String>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text(S.languageHint),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(context).pop('auto'),
-            child: _option(context, S.languageAuto, hint == null),
-          ),
-          for (final code in S.commonLanguageCodes)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(context).pop(code),
-              child: _option(context, S.languageName(code)!, hint == code),
-            ),
-        ],
-      ),
-    );
-    if (picked == null) return;
-    onSelect(picked == 'auto' ? null : picked);
-  }
-
-  Widget _option(BuildContext context, String label, bool selected) => Row(
-    children: [
-      Icon(
-        selected ? Icons.check_rounded : null,
-        size: 20,
-        color: Theme.of(context).colorScheme.primary,
-      ),
-      const SizedBox(width: 12),
-      Expanded(child: Text(label)),
-    ],
-  );
+  final String selected;
+  final ValueChanged<String> onSelect;
 
   @override
   Widget build(BuildContext context) {
-    final name = hint == null
-        ? S.languageAuto
-        : (S.languageName(hint) ?? hint!);
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: const Icon(Icons.translate_rounded),
-      title: const Text(S.languageHint),
-      subtitle: Text('$name\n${S.languageHintHelper}'),
-      isThreeLine: true,
-      onTap: () => _pick(context),
+    final scheme = Theme.of(context).colorScheme;
+    const options = [
+      (AppSettingsData.asrLocal, AsrS.engineLocal, AsrS.engineLocalNote,
+          Icons.phone_android_rounded),
+      (AppSettingsData.asrCloud, AsrS.engineGroq, AsrS.engineGroqNote,
+          Icons.cloud_outlined),
+      (AppSettingsData.asrGemini, AsrS.engineGemini, AsrS.engineGeminiNote,
+          Icons.auto_awesome_outlined),
+    ];
+    return Column(
+      children: [
+        for (final (value, title, note, icon) in options)
+          Card(
+            child: ListTile(
+              key: ValueKey('asr-engine-$value'),
+              selected: value == selected,
+              leading: Icon(
+                value == selected
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                color: value == selected ? scheme.primary : null,
+              ),
+              title: Row(
+                children: [
+                  Icon(icon, size: 18),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(title)),
+                ],
+              ),
+              subtitle: Text(note),
+              onTap: () => onSelect(value),
+            ),
+          ),
+      ],
     );
   }
 }

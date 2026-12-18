@@ -596,6 +596,7 @@ class GeminiClient {
     required Map<String, dynamic> schema,
     GeminiSchemaMode mode = GeminiSchemaMode.jsonSchema,
     String? continuationToken,
+    List<Map<String, dynamic>> userParts = const [],
   }) {
     final config = <String, dynamic>{
       'responseMimeType': 'application/json',
@@ -620,6 +621,7 @@ class GeminiClient {
         {
           'role': 'user',
           'parts': [
+            ...userParts,
             {'text': user},
           ],
         },
@@ -660,6 +662,10 @@ class GeminiClient {
 
   /// Sends one structured-output request and returns the answer.
   ///
+  /// [userParts] are sent before the [user] text in the user turn, e.g.
+  /// audio as `{'inlineData': {'mimeType': 'audio/wav', 'data': <base64>}}`
+  /// (Gemini transcription).
+  ///
   /// [onDelta] receives the cumulative number of answer characters (resets
   /// on a retry); [onPhase] reports phases with the 1-based attempt and,
   /// for waits, their duration.
@@ -674,6 +680,7 @@ class GeminiClient {
     required Map<String, dynamic> schema,
     void Function(int receivedChars)? onDelta,
     void Function(GeminiPhase phase, int attempt, Duration? wait)? onPhase,
+    List<Map<String, dynamic>> userParts = const [],
   }) async {
     _checkKey();
     _checkGate();
@@ -689,6 +696,7 @@ class GeminiClient {
           schema,
           onDelta,
           (p) => onPhase?.call(p, attempt, null),
+          userParts,
         );
         return r;
       } on _SchemaRejected catch (e) {
@@ -746,6 +754,7 @@ class GeminiClient {
     Map<String, dynamic> schema,
     void Function(int)? onDelta,
     void Function(GeminiPhase) phase,
+    List<Map<String, dynamic>> userParts,
   ) async {
     final text = StringBuffer();
     String? token;
@@ -758,6 +767,7 @@ class GeminiClient {
           schema: schema,
           mode: _mode,
           continuationToken: token,
+          userParts: userParts,
         ),
       );
       final base = text.length;

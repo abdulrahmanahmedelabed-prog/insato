@@ -23,6 +23,8 @@ import '../core/models.dart';
 import '../features/groq/groq_api.dart';
 import '../features/groq/strings.dart';
 import '../minutes/http_support.dart' show parseRetryAfter;
+import 'arabic_dialects.dart';
+import 'language_policy.dart';
 import 'sherpa_asr_engine.dart'
     show
         WhisperOutputFilter,
@@ -83,6 +85,7 @@ class GroqAsrEngine implements AsrEngine {
     DateTime Function()? clock,
     GroqRateGate? gate,
     this.keyterms = const [],
+    this.dialect = ArabicDialect.auto,
     this.minRmsDbfs = -60,
   }) : _client = client ?? http.Client(),
        _ownsClient = client == null,
@@ -97,6 +100,11 @@ class GroqAsrEngine implements AsrEngine {
   /// order; the first terms that fit [kMaxCloudAsrPromptChars] are sent as
   /// Whisper's `prompt`.
   final List<String> keyterms;
+
+  /// Spoken Arabic dialect of the meeting: a concrete dialect puts a short
+  /// dialect-typical primer sentence first in Whisper's `prompt`
+  /// ([buildDialectWhisperPrompt]).
+  final ArabicDialect dialect;
 
   /// Segments quieter than this (RMS dBFS) are reported as silence without
   /// a request.
@@ -170,14 +178,27 @@ class GroqAsrEngine implements AsrEngine {
     await _key();
   }
 
-  /// The `prompt` sent with every request: glossary terms joined by «، »
-  /// up to [kMaxCloudAsrPromptChars]; null when there are none.
-  String? get prompt => buildCloudAsrPrompt(keyterms);
+  /// The `prompt` sent with requests without a language: the dialect
+  /// primer (when a dialect is chosen) and glossary terms joined by «، » up
+  /// to [kMaxCloudAsrPromptChars]; null when there are none.
+  String? get prompt => promptFor(null);
 
-  /// The multipart fields of a request (tests).
+  /// The `prompt` of a request in [language] (the dialect primer is only
+  /// sent for Arabic or unknown languages).
+  String? promptFor(String? language) => buildDialectWhisperPrompt(
+    dialect: dialect,
+    language: language,
+    terms: keyterms,
+    maxChars: kMaxCloudAsrPromptChars,
+    maxTerms: kMaxCloudAsrKeyterms,
+  );
+
+  /// The multipart fields of a request (tests). The task is always
+  /// transcription (the endpoint is `audio/transcriptions`, never
+  /// `audio/translations`), so Arabic is never turned into English.
   Map<String, String> requestFields({String? language}) {
-    final p = prompt;
     final lang = normalizeLanguageCode(language);
+    final p = promptFor(lang);
     return {
       'model': model,
       'response_format': 'verbose_json',
@@ -499,13 +520,25 @@ AsrResult parseGroqTranscription(String body, {String? fallbackLanguage}) {
     );
   }
   final text = WhisperOutputFilter.clean(raw);
-  if (text.isEmpty) {
+  final forced = normalizeLanguageCode(fallbackLanguage);
+  if (text.isEmpty ||
+      isForeignScriptOutput(text: text, decodingLanguage: forced ?? language)) {
+    // Removed by the hallucination filter, or Latin-only output while
+    // decoding Arabic (an English hallucination / transliteration).
     return AsrResult(
       text: '',
-      language: language,
+      language: forced ?? language,
       confidence: confidence,
       rejection: AsrRejection.filtered,
     );
   }
-  return AsrResult(text: text, language: language, confidence: confidence);
+  return AsrResult(
+    text: text,
+    language: resolveSegmentLanguage(
+      reported: language,
+      decodedWith: forced,
+      text: text,
+    ),
+    confidence: confidence,
+  );
 }

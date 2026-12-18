@@ -374,6 +374,51 @@ Pure-Dart modules (`core/`, `audio/pcm.dart`, `audio/wav_writer.dart`,
 `diarization/`, `minutes/minutes_prompt.dart`, `minutes/http_support.dart`,
 `features/groq/groq_api.dart`) are covered by unit tests in `test/`.
 
+## Arabic-first transcription (v1.2)
+
+* **Spoken languages** (`AppSettingsData.spokenLanguages`, row
+  `spoken_languages`, per-meeting override `meeting_speech:<id>` via
+  `MeetingSpeechPrefs`): one language is forced; several go through
+  `RestrictedLanguageProcessor` (`lib/session/language_processor.dart`,
+  `LanguageRestriction` in `lib/speech/language_policy.dart`): Whisper
+  detects, but a detection outside the set, low confidence, or a script that
+  contradicts the language is re-decoded forced to the preferred language
+  (previous segments' one, else the primary), then the others; the best by
+  `scoreTranscript` wins. "Any language" uses `LockedLanguageProcessor`:
+  detection once over the first 20–30 s (segments concatenated up to
+  Whisper's window), locked, switched only by two consecutive confident ≥ 4 s
+  detections whose locked re-decode fails. Migration: no row → legacy
+  `language_hint` (single language → `[it]`, automatic → `[ar]`).
+* Labels follow the text's script (`resolveSegmentLanguage`); Latin-only
+  output while decoding Arabic is `AsrRejection.filtered` (kept as
+  unintelligible). Whisper's task is always `transcribe`.
+* **Dialects** (`lib/speech/arabic_dialects.dart`): stored on a segment as
+  `ar-<dialect>`; Groq gets a dialect primer as `prompt` (≤ 180 chars with
+  the glossary) and `language` when a single language is set.
+* **Gemini transcription** (`lib/speech/gemini_asr_engine.dart`): per window
+  of 45–110 s, one `generateContent` request with an interleaved text label
+  + `inlineData` (`audio/wav`, base64) per segment, `responseJsonSchema`
+  answer `{segments:[{index,text,unintelligible,language,dialect}]}`,
+  validated by `parseGeminiTranscription`. Own `GeminiRateGate`; a daily quota
+  → `CloudAsrQuotaExhaustedException`.
+* **Two-pass** (`lib/speech/final_pass.dart`): `SessionPipeline.onStored`
+  feeds stored drafts + audio to `FinalTranscriptionPass` (chain Gemini →
+  Groq; failures keep drafts), the UI dims `SessionState.draftSegmentIds`,
+  `stop()` finishes the pass before refinement and minutes.
+* **Fast live drafts**: with `fastLiveDrafts` (and the recording kept) the
+  live model is Whisper Small when installed (`pickFastDraftModelId`); the
+  selected model re-transcribes the archive after Stop
+  (`SessionEngines.accurateModelId`). Thread count follows physical cores on
+  desktops (`recommendedThreadCount`). The shipped sherpa-onnx 2.0.1 binaries
+  are CPU builds (no CUDA / DirectML / CoreML provider libraries), so the
+  provider stays `cpu`.
+* **Re-transcribe** (`MeetingJobsController.retranscribe` →
+  `PostProcessor.reprocessFromAudio(asrEngine:, spokenLanguages:, dialect:)`)
+  keeps user-locked speakers (`carryOverLocks`); **post-correction**
+  (`lib/speech/dialect_correction.dart`) sends suspicious segments with
+  context to Gemini / Groq chat, validates per-segment JSON and keeps the
+  originals under `asr_correction_undo:<id>`.
+
 ## Free cloud transcription (Groq Whisper)
 
 `GroqAsrEngine` (`lib/speech/cloud_asr_engine.dart`) sends each VAD segment

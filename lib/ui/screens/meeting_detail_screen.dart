@@ -44,7 +44,9 @@ import '../../session/providers.dart';
 import '../actions.dart';
 import '../navigation.dart';
 import '../services/share_gateway.dart';
+import '../retranscribe_flow.dart';
 import '../strings_ar.dart';
+import '../transcription_strings.dart';
 import '../widgets/common.dart';
 import '../widgets/dialogs.dart';
 import 'meeting_minutes_tab.dart';
@@ -331,6 +333,9 @@ enum _MenuAction {
   rename,
   refine,
   reprocess,
+  retranscribe,
+  correct,
+  undoCorrection,
   delete,
 }
 
@@ -439,6 +444,30 @@ class _MoreMenu extends ConsumerWidget {
             title: Text(S.reprocess),
           ),
         ),
+        PopupMenuItem(
+          value: _MenuAction.retranscribe,
+          enabled: !jobRunning && meeting.audioPath != null,
+          child: const ListTile(
+            leading: Icon(Icons.high_quality_rounded),
+            title: Text(AsrS.retranscribe),
+          ),
+        ),
+        PopupMenuItem(
+          value: _MenuAction.correct,
+          enabled: !jobRunning,
+          child: const ListTile(
+            leading: Icon(Icons.spellcheck_rounded),
+            title: Text(AsrS.correctNow),
+          ),
+        ),
+        PopupMenuItem(
+          value: _MenuAction.undoCorrection,
+          enabled: !jobRunning,
+          child: const ListTile(
+            leading: Icon(Icons.undo_rounded),
+            title: Text(AsrS.undoCorrection),
+          ),
+        ),
         const PopupMenuDivider(),
         PopupMenuItem(
           value: _MenuAction.delete,
@@ -513,6 +542,14 @@ class _MoreMenu extends ConsumerWidget {
                 .reprocessFromAudio(),
           );
         }
+      case _MenuAction.retranscribe:
+        await retranscribeFlow(context, ref, meeting);
+      case _MenuAction.correct:
+        await correctTranscriptFlow(context, ref, meeting);
+      case _MenuAction.undoCorrection:
+        unawaited(
+          ref.read(meetingJobsProvider(meeting.id).notifier).undoCorrection(),
+        );
       case _MenuAction.delete:
         if (!context.mounted) return;
         // The deletion unmounts this menu (the page switches to "not

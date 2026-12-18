@@ -487,3 +487,17 @@ service: docs/SETUP.md §4.4.
 * Not done: recording the remote audio as a file (flutter_webrtc gives no
   raw remote PCM to Dart on any platform — see ARCHITECTURE), group calls
   (> 2 devices), reconnect through a new ICE restart after a relay loss.
+
+## v1.2 — Arabic-first transcription
+
+* Settings → «التفريغ الصوتي»: engine «على الجهاز» / «Groq Whisper (مجاني)» /
+  «Gemini (مجاني، الأدق للعربية)»; «لغات الكلام» multi-select (default
+  العربية; first = primary; «أي لغة (أقل دقة)» last); «لهجة الاجتماع»;
+  «مسودة مباشرة سريعة»; «تصحيح أخطاء التفريغ باللهجة» (cloud engines only).
+* Context page: per-meeting languages / dialect override.
+* Recording screen: drafts dimmed with «مسودة» until the final text arrives;
+  backlog with an ETA from the measured speed.
+* Meeting menu: «إعادة التفريغ بدقة أعلى» (Gemini / Groq, languages,
+  dialect; then offers to regenerate the minutes), «تصحيح أخطاء التفريغ
+  باللهجة», «التراجع عن تصحيح اللهجة».
+

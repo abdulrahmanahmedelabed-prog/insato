@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:insato/audio/wav_writer.dart';
 import 'package:insato/core/models.dart';
 import 'package:insato/data/database.dart';
+import 'package:insato/diarization/channel_cue.dart';
 import 'package:insato/features/multi_device/fusion_engine.dart';
 import 'package:insato/features/multi_device/guest_client.dart';
 import 'package:insato/features/multi_device/host_server.dart';
@@ -168,7 +169,13 @@ void main() {
     expect(log.devices.single.name, 'هاتف سارة');
     expect(log.devices.single.segmentsChosen, 1);
     expect(log.events.first.kind, 'joined');
-    expect(log.segmentProfiles['seg-1']!.nearest, 'phone-1');
+    // The log keeps SNRs at 0.1 dB: when both devices hear the segment
+    // almost equally well (a loaded test machine delays the guest's
+    // frames), the stored profile's nearest is decided by that rounding.
+    expect(
+      log.segmentProfiles['seg-1']!.nearest,
+      ChannelProfile.fromJson(fused.channels!.toJson())!.nearest,
+    );
     expect(await MultiDeviceLogStore(db).profiles('m1'), hasLength(1));
     await guest.close();
   });

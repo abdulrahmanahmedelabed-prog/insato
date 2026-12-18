@@ -4,6 +4,7 @@
 
 import '../../core/models.dart';
 import '../../data/repositories.dart' show normalizeMeetingContext;
+import '../../data/meeting_speech_prefs.dart' show MeetingSpeechOverride;
 import '../../data/repositories_v11.dart' show normalizedKey;
 import 'glossary_logic.dart';
 
@@ -36,6 +37,7 @@ class MeetingSetup {
     this.title,
     this.context = MeetingContext.empty,
     this.meetingTerms = const [],
+    this.speech = MeetingSpeechOverride.none,
   });
 
   /// Nothing entered.
@@ -50,6 +52,9 @@ class MeetingSetup {
   /// Meeting-only glossary terms (F3 → F2).
   final List<GlossaryDraft> meetingTerms;
 
+  /// v1.2: this meeting's spoken languages / dialect (none = Settings).
+  final MeetingSpeechOverride speech;
+
   /// Trimmed title or null.
   String? get trimmedTitle {
     final t = title == null ? '' : collapseSpaces(title!);
@@ -58,7 +63,10 @@ class MeetingSetup {
 
   /// True when nothing was entered.
   bool get isEmpty =>
-      trimmedTitle == null && context.isEmpty && meetingTerms.isEmpty;
+      trimmedTitle == null &&
+      context.isEmpty &&
+      meetingTerms.isEmpty &&
+      speech.isEmpty;
 
   /// Normalised copy: trimmed fields, blank items dropped, limits applied,
   /// duplicate attendees / terms removed.
@@ -90,6 +98,7 @@ class MeetingSetup {
         template: ctx.template,
       ),
       meetingTerms: terms.values.take(kMaxMeetingTerms).toList(growable: false),
+      speech: speech,
     );
   }
 }
@@ -180,6 +189,7 @@ List<Speaker> attendeeSuggestions(
 bool sameSetup(MeetingSetup a, MeetingSetup b) {
   final x = a.normalized(), y = b.normalized();
   if (x.trimmedTitle != y.trimmedTitle || x.context != y.context) return false;
+  if (x.speech != y.speech) return false;
   if (x.meetingTerms.length != y.meetingTerms.length) return false;
   for (var i = 0; i < x.meetingTerms.length; i++) {
     final p = x.meetingTerms[i], q = y.meetingTerms[i];

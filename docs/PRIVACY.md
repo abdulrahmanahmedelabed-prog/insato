@@ -94,6 +94,16 @@
 مصطلحات القاموس وأسماء الحضور المتوقعين والمتحدثين المسمَّين لتحسين التعرّف
 عليها.
 
+### ب-2) التفريغ عبر Gemini (اختياري ومجاني، معطّل افتراضياً)
+إذا اخترت «Gemini» محركاً للتفريغ (ويتطلب مفتاح Gemini وقبول تنبيه خصوصية Gemini
+نفسه المستخدم للمحضر)، تُرسَل **مقاطع الصوت** إلى Google على دفعات (نحو دقيقة
+من الكلام في الطلب) مع تلميح قصير من مصطلحات القاموس والأسماء، ويعود النص.
+في الخطة المجانية قد تستخدم Google المدخلات والمخرجات لتحسين منتجاتها وقد
+يطّلع عليها مراجعون بشريون. تبقى المسودة الأولى على جهازك. وينطبق الأمر نفسه على
+«إعادة التفريغ بدقة أعلى» بالمحرك الذي تختاره. أما «تصحيح أخطاء التفريغ باللهجة»
+(اختياري، معطّل افتراضياً) فيرسل **نص** المقاطع المشكوك فيها وما حولها فقط إلى
+المحرك السحابي الذي وافقت عليه، ويُحفَظ النص الأصلي على جهازك للتراجع.
+
 **صوت النظام على Windows:** عند اختيار «صوت النظام» أو «الاثنان معاً» يُسجَّل ما
 يُشغَّل على الحاسوب (مثل صوت Zoom/Teams) ويُعامَل كتسجيل الميكروفون تماماً: يبقى
 على جهازك. أبلِغ المشاركين عن بُعد بأن الاجتماع يُسجَّل.
@@ -379,6 +389,18 @@ meeting, Insato finishes on the device and sends nothing more. With cloud
 transcription a short hint (up to 180 characters) of glossary terms and the
 names of expected attendees and named speakers is also sent to improve their
 recognition.
+
+### b-2) Gemini transcription (optional, free, off by default)
+If you select "Gemini" as the transcription engine (it needs the Gemini key
+and the same Gemini privacy notice as the minutes), **audio segments** are
+sent to Google in batches (about a minute of speech per request) with a
+short glossary hint, and text comes back. On the free tier Google may use
+inputs and outputs to improve its products and human reviewers may read
+them. The live draft stays on your device. "Re-transcribe with higher
+accuracy" sends the audio to the engine you choose. The optional
+dialect-aware post-correction (off by default) sends only the **text** of
+suspicious segments and their neighbours to the cloud engine you accepted;
+the original text stays on your device for undo.
 
 **Windows system audio:** with "system audio" or "both", what plays on the
 computer (e.g. Zoom/Teams) is recorded and treated exactly like the
