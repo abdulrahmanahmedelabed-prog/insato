@@ -40,7 +40,7 @@ import '../widgets/dialogs.dart';
 import '../widgets/speech_settings.dart';
 
 /// App version shown in "about" (keep in sync with pubspec.yaml).
-const String kAppVersion = '1.2.0-beta.2';
+const String kAppVersion = '1.2.0-beta.3';
 
 /// Minimum of the speaker-matching sensitivity slider.
 const double kMinMatchThreshold = 0.45;
