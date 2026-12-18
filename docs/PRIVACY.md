@@ -208,6 +208,17 @@ Webex يفتح التطبيق متصفح Microsoft Edge (أو Chrome) مستقل
 يتجاوز الروبوت أي إعداد أمان (غرفة الانتظار، التحقق البشري، اشتراط الحساب).
 عليك إبلاغ المشاركين بالتسجيل والحصول على موافقتهم وفق الأنظمة المعمول بها.
 
+### ي) نوع التسجيل والروابط وفحص المتحدثين (الإصدار 1.2.1)
+
+* **الأحاديث الخاصة:** عند اختيار «محادثة / سهرة وسمر» يذكّرك التطبيق بأن
+  تسجيل الأحاديث الخاصة يتطلّب موافقة جميع الحاضرين.
+* **من رابط:** يُنزَّل الملف من الرابط الذي تعطيه مباشرةً إلى مجلد مؤقت ثم
+  يُحذف بعد الاستيراد؛ لا يُرسَل الرابط إلى أي خدمة أخرى. لا تُنزَّل
+  فيديوهات يوتيوب أبداً: إن ضبطت Gemini ووافقت على تنبيهه يُرسَل **رابط**
+  الفيديو العام إلى Google ليكتب Gemini نصه، ويُحفظ الرابط مع الاجتماع.
+* **التحقق من عدد المتحدثين عبر Gemini** (يدوي، بتأكيد في كل مرة): تُرسَل حتى
+  12 دقيقة من التسجيل بجودة 8 كيلوهرتز إلى Gemini، ويُحفظ العدد فقط.
+
 ## 3. الحماية والاحتفاظ والحذف
 
 - تُحفظ مفاتيح API في المخزن الآمن للنظام، لا في قاعدة بيانات التطبيق:
@@ -530,6 +541,19 @@ service's privacy policy; nothing goes through Insato servers. The bot
 never bypasses meeting security (waiting rooms, human checks, sign-in
 requirements). You are responsible for informing participants and
 obtaining their consent as required by applicable law.
+
+### j) Recording types, links and speaker check (version 1.2.1)
+
+* **Private conversations:** choosing "conversation / social evening"
+  shows a reminder that everyone present must consent.
+* **From a link:** the file is downloaded straight from the link you give
+  into a temporary folder and deleted after the import; the link is not sent
+  to any other service. YouTube videos are never downloaded: with Gemini set
+  up and its notice accepted, the public video **URL** is sent to Google for
+  Gemini to transcribe, and the link is stored with the meeting.
+* **Check the number of speakers with Gemini** (manual, confirmed each
+  time): up to 12 minutes of the recording at 8 kHz are sent to Gemini; only
+  the count is kept.
 
 ## 3. Security, retention and deletion
 

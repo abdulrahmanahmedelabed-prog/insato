@@ -287,6 +287,9 @@ class PackageManifest {
         'expected_attendees': context.expectedAttendees,
         'notes': context.contextNotes,
         'template': context.template,
+        if (context.contentType != null) 'content_type': context.contentType,
+        if (context.expectedSpeakers != null)
+          'expected_speakers': context.expectedSpeakers,
       },
       'input_device': inputDevice,
     },
@@ -343,6 +346,14 @@ class PackageManifest {
               expectedAttendees: jsonStringList(ctx['expected_attendees']),
               contextNotes: jsonNonEmpty(ctx['notes']),
               template: jsonNonEmpty(ctx['template']),
+              contentType: ContentType.tryParse(
+                ctx['content_type'] is String
+                    ? ctx['content_type'] as String
+                    : null,
+              )?.id,
+              expectedSpeakers: ctx['expected_speakers'] is int
+                  ? ctx['expected_speakers'] as int
+                  : null,
             )
           : MeetingContext.empty,
       inputDevice: jsonNonEmpty(m['input_device']),

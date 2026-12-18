@@ -303,6 +303,9 @@ void main() {
 
       await t.tap(find.byTooltip('المزيد'));
       await settle(t);
+      // The meeting menu is long; scroll the item into view first.
+      await t.ensureVisible(find.text(S.deleteMeeting).last);
+      await settle(t);
       await t.tap(find.text(S.deleteMeeting).last);
       await settle(t);
       await t.tap(find.widgetWithText(FilledButton, S.delete));
@@ -335,6 +338,9 @@ void main() {
       expect(container.read(selectedMeetingProvider), isNotNull);
 
       await t.tap(find.byTooltip('المزيد'));
+      await settle(t);
+      // The meeting menu is long; scroll the item into view first.
+      await t.ensureVisible(find.text(S.deleteMeeting).last);
       await settle(t);
       await t.tap(find.text(S.deleteMeeting).last);
       await settle(t);

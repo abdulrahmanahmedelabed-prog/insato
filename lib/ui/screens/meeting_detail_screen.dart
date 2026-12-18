@@ -14,6 +14,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/errors.dart';
 import '../../core/models.dart';
 import '../../features/codes/codes.dart' show CodesTab, KS;
+import '../../features/content_types/content_type_widgets.dart'
+    show changeContentTypeFlow;
+import '../../features/content_types/strings.dart' show CTS;
+import '../../features/speaker_separation/speaker_separation_widgets.dart'
+    show geminiSpeakerCheckFlow;
+import '../../features/speaker_separation/strings.dart' show SSS;
 import '../../features/consistency/consistency.dart'
     show ConsistencyTab, ConsistencyTabLabel;
 import '../../features/context/meeting_context_flows.dart'
@@ -113,8 +119,12 @@ class _MeetingDetail extends ConsumerWidget {
     final job = ref.watch(meetingJobsProvider(meeting.id));
     final session = ref.watch(meetingSessionControllerProvider);
     final isLive = session.isActive && session.meetingId == meeting.id;
+    // Tasks and the consistency checker exist for meetings only.
+    final isMeeting = meeting.type.isMeeting;
     return DefaultTabController(
-      length: 6,
+      // A new length needs a new controller.
+      key: ValueKey('tabs-$isMeeting'),
+      length: isMeeting ? 6 : 4,
       child: Scaffold(
         appBar: AppBar(
           automaticallyImplyLeading: !embedded,
@@ -152,11 +162,13 @@ class _MeetingDetail extends ConsumerWidget {
                   isScrollable: true,
                   tabAlignment: TabAlignment.start,
                   tabs: [
-                    const Tab(
-                      icon: Icon(Icons.description_outlined, size: 20),
+                    Tab(
+                      icon: const Icon(Icons.description_outlined, size: 20),
                       iconMargin: EdgeInsets.zero,
                       height: 48,
-                      text: S.tabMinutes,
+                      text: isMeeting
+                          ? S.tabMinutes
+                          : meeting.type.outputLabelAr,
                     ),
                     const Tab(
                       icon: Icon(Icons.notes_rounded, size: 20),
@@ -170,24 +182,26 @@ class _MeetingDetail extends ConsumerWidget {
                       height: 48,
                       text: S.tabSpeakers,
                     ),
-                    const Tab(
-                      icon: Icon(Icons.task_alt_rounded, size: 20),
-                      iconMargin: EdgeInsets.zero,
-                      height: 48,
-                      text: TS.tasksTitle,
-                    ),
+                    if (isMeeting)
+                      const Tab(
+                        icon: Icon(Icons.task_alt_rounded, size: 20),
+                        iconMargin: EdgeInsets.zero,
+                        height: 48,
+                        text: TS.tasksTitle,
+                      ),
                     const Tab(
                       icon: Icon(Icons.password_rounded, size: 20),
                       iconMargin: EdgeInsets.zero,
                       height: 48,
                       text: KS.tabTitle,
                     ),
-                    Tab(
-                      icon: const Icon(Icons.rule_rounded, size: 20),
-                      iconMargin: EdgeInsets.zero,
-                      height: 48,
-                      child: ConsistencyTabLabel(meetingId: meeting.id),
-                    ),
+                    if (isMeeting)
+                      Tab(
+                        icon: const Icon(Icons.rule_rounded, size: 20),
+                        iconMargin: EdgeInsets.zero,
+                        height: 48,
+                        child: ConsistencyTabLabel(meetingId: meeting.id),
+                      ),
                   ],
                 ),
                 SizedBox(
@@ -248,9 +262,9 @@ class _MeetingDetail extends ConsumerWidget {
                     MeetingMinutesTab(meeting: meeting),
                     EvidenceTranscriptTab(meetingId: meeting.id),
                     MeetingSpeakersTab(meetingId: meeting.id),
-                    MeetingTasksPanel(meetingId: meeting.id),
+                    if (isMeeting) MeetingTasksPanel(meetingId: meeting.id),
                     CodesTab(meetingId: meeting.id),
-                    ConsistencyTab(meetingId: meeting.id),
+                    if (isMeeting) ConsistencyTab(meetingId: meeting.id),
                   ],
                 ),
               ),
@@ -323,6 +337,7 @@ class _ExportData {
 
 enum _MenuAction {
   official,
+  contentType,
   export,
   copyMinutes,
   editContext,
@@ -332,6 +347,7 @@ enum _MenuAction {
   undoPackageMerge,
   rename,
   refine,
+  speakerCheck,
   reprocess,
   retranscribe,
   correct,
@@ -356,12 +372,21 @@ class _MoreMenu extends ConsumerWidget {
       icon: const Icon(Icons.more_vert_rounded),
       onSelected: (a) => _run(context, ref, a),
       itemBuilder: (context) => [
+        if (meeting.type.isMeeting)
+          PopupMenuItem(
+            value: _MenuAction.official,
+            enabled: hasMinutes,
+            child: const ListTile(
+              leading: Icon(Icons.gavel_rounded),
+              title: Text(OS.screenTitle),
+            ),
+          ),
         PopupMenuItem(
-          value: _MenuAction.official,
-          enabled: hasMinutes,
+          value: _MenuAction.contentType,
+          enabled: !jobRunning,
           child: const ListTile(
-            leading: Icon(Icons.gavel_rounded),
-            title: Text(OS.screenTitle),
+            leading: Icon(Icons.category_outlined),
+            title: Text(CTS.header),
           ),
         ),
         PopupMenuItem(
@@ -437,6 +462,14 @@ class _MoreMenu extends ConsumerWidget {
           ),
         ),
         PopupMenuItem(
+          value: _MenuAction.speakerCheck,
+          enabled: !jobRunning && meeting.audioPath != null,
+          child: const ListTile(
+            leading: Icon(Icons.record_voice_over_rounded),
+            title: Text(SSS.checkAction),
+          ),
+        ),
+        PopupMenuItem(
           value: _MenuAction.reprocess,
           enabled: !jobRunning && meeting.audioPath != null,
           child: const ListTile(
@@ -487,6 +520,8 @@ class _MoreMenu extends ConsumerWidget {
     switch (a) {
       case _MenuAction.official:
         await openOfficialMinutesScreen(context, meeting.id);
+      case _MenuAction.contentType:
+        await changeContentTypeFlow(context, ref, meeting);
       case _MenuAction.export:
         await showExportShareSheet(context, meeting.id);
       case _MenuAction.editContext:
@@ -527,6 +562,8 @@ class _MoreMenu extends ConsumerWidget {
         unawaited(
           ref.read(meetingJobsProvider(meeting.id).notifier).refineSpeakers(),
         );
+      case _MenuAction.speakerCheck:
+        await geminiSpeakerCheckFlow(context, ref, meeting);
       case _MenuAction.reprocess:
         final ok = await showConfirmDialog(
           context,

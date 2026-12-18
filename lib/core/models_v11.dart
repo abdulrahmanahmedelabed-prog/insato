@@ -144,6 +144,8 @@ class MeetingContext {
     this.expectedAttendees = const [],
     this.contextNotes,
     this.template,
+    this.contentType,
+    this.expectedSpeakers,
   });
 
   /// No context.
@@ -161,12 +163,22 @@ class MeetingContext {
   /// Minutes template id (reserved for v1.2 official templates).
   final String? template;
 
+  /// v1.2.1: content type id (`ContentType.id`, «نوع التسجيل»); null = not
+  /// chosen (a team meeting).
+  final String? contentType;
+
+  /// v1.2.1: number of speakers the user expects (diarization hint, 1..30),
+  /// or null.
+  final int? expectedSpeakers;
+
   /// True when nothing was entered.
   bool get isEmpty =>
       agenda.isEmpty &&
       expectedAttendees.isEmpty &&
       (contextNotes == null || contextNotes!.trim().isEmpty) &&
-      (template == null || template!.trim().isEmpty);
+      (template == null || template!.trim().isEmpty) &&
+      contentType == null &&
+      expectedSpeakers == null;
 
   /// Copy with replaced fields; `clear*` flags reset nullable fields.
   MeetingContext copyWith({
@@ -176,6 +188,10 @@ class MeetingContext {
     bool clearContextNotes = false,
     String? template,
     bool clearTemplate = false,
+    String? contentType,
+    bool clearContentType = false,
+    int? expectedSpeakers,
+    bool clearExpectedSpeakers = false,
   }) => MeetingContext(
     agenda: agenda ?? this.agenda,
     expectedAttendees: expectedAttendees ?? this.expectedAttendees,
@@ -183,6 +199,10 @@ class MeetingContext {
         ? null
         : (contextNotes ?? this.contextNotes),
     template: clearTemplate ? null : (template ?? this.template),
+    contentType: clearContentType ? null : (contentType ?? this.contentType),
+    expectedSpeakers: clearExpectedSpeakers
+        ? null
+        : (expectedSpeakers ?? this.expectedSpeakers),
   );
 
   @override
@@ -191,7 +211,9 @@ class MeetingContext {
       _listEq(other.agenda, agenda) &&
       _listEq(other.expectedAttendees, expectedAttendees) &&
       other.contextNotes == contextNotes &&
-      other.template == template;
+      other.template == template &&
+      other.contentType == contentType &&
+      other.expectedSpeakers == expectedSpeakers;
 
   @override
   int get hashCode => Object.hash(
@@ -199,6 +221,8 @@ class MeetingContext {
     Object.hashAll(expectedAttendees),
     contextNotes,
     template,
+    contentType,
+    expectedSpeakers,
   );
 }
 

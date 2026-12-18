@@ -800,6 +800,39 @@ class $MeetingsTable extends Meetings
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _contentTypeMeta = const VerificationMeta(
+    'contentType',
+  );
+  @override
+  late final GeneratedColumn<String> contentType = GeneratedColumn<String>(
+    'content_type',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _expectedSpeakersMeta = const VerificationMeta(
+    'expectedSpeakers',
+  );
+  @override
+  late final GeneratedColumn<int> expectedSpeakers = GeneratedColumn<int>(
+    'expected_speakers',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sourceUrlMeta = const VerificationMeta(
+    'sourceUrl',
+  );
+  @override
+  late final GeneratedColumn<String> sourceUrl = GeneratedColumn<String>(
+    'source_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -815,6 +848,9 @@ class $MeetingsTable extends Meetings
     contextNotes,
     template,
     inputDevice,
+    contentType,
+    expectedSpeakers,
+    sourceUrl,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -918,6 +954,30 @@ class $MeetingsTable extends Meetings
         ),
       );
     }
+    if (data.containsKey('content_type')) {
+      context.handle(
+        _contentTypeMeta,
+        contentType.isAcceptableOrUnknown(
+          data['content_type']!,
+          _contentTypeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('expected_speakers')) {
+      context.handle(
+        _expectedSpeakersMeta,
+        expectedSpeakers.isAcceptableOrUnknown(
+          data['expected_speakers']!,
+          _expectedSpeakersMeta,
+        ),
+      );
+    }
+    if (data.containsKey('source_url')) {
+      context.handle(
+        _sourceUrlMeta,
+        sourceUrl.isAcceptableOrUnknown(data['source_url']!, _sourceUrlMeta),
+      );
+    }
     return context;
   }
 
@@ -981,6 +1041,18 @@ class $MeetingsTable extends Meetings
         DriftSqlType.string,
         data['${effectivePrefix}input_device'],
       ),
+      contentType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}content_type'],
+      ),
+      expectedSpeakers: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}expected_speakers'],
+      ),
+      sourceUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_url'],
+      ),
     );
   }
 
@@ -1032,6 +1104,17 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
 
   /// v2 (F18): input device used for the recording.
   final String? inputDevice;
+
+  /// v7: recording content type (`ContentType.id`); null = meeting (every
+  /// recording made before content types).
+  final String? contentType;
+
+  /// v7: number of speakers given by the user (diarization hint), or null.
+  final int? expectedSpeakers;
+
+  /// v7: public link the recording came from (a YouTube video transcribed
+  /// by Gemini, or a downloaded media URL), or null.
+  final String? sourceUrl;
   const MeetingRow({
     required this.id,
     required this.title,
@@ -1046,6 +1129,9 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
     this.contextNotes,
     this.template,
     this.inputDevice,
+    this.contentType,
+    this.expectedSpeakers,
+    this.sourceUrl,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1079,6 +1165,15 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
     if (!nullToAbsent || inputDevice != null) {
       map['input_device'] = Variable<String>(inputDevice);
     }
+    if (!nullToAbsent || contentType != null) {
+      map['content_type'] = Variable<String>(contentType);
+    }
+    if (!nullToAbsent || expectedSpeakers != null) {
+      map['expected_speakers'] = Variable<int>(expectedSpeakers);
+    }
+    if (!nullToAbsent || sourceUrl != null) {
+      map['source_url'] = Variable<String>(sourceUrl);
+    }
     return map;
   }
 
@@ -1109,6 +1204,15 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
       inputDevice: inputDevice == null && nullToAbsent
           ? const Value.absent()
           : Value(inputDevice),
+      contentType: contentType == null && nullToAbsent
+          ? const Value.absent()
+          : Value(contentType),
+      expectedSpeakers: expectedSpeakers == null && nullToAbsent
+          ? const Value.absent()
+          : Value(expectedSpeakers),
+      sourceUrl: sourceUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sourceUrl),
     );
   }
 
@@ -1133,6 +1237,9 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
       contextNotes: serializer.fromJson<String?>(json['contextNotes']),
       template: serializer.fromJson<String?>(json['template']),
       inputDevice: serializer.fromJson<String?>(json['inputDevice']),
+      contentType: serializer.fromJson<String?>(json['contentType']),
+      expectedSpeakers: serializer.fromJson<int?>(json['expectedSpeakers']),
+      sourceUrl: serializer.fromJson<String?>(json['sourceUrl']),
     );
   }
   @override
@@ -1152,6 +1259,9 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
       'contextNotes': serializer.toJson<String?>(contextNotes),
       'template': serializer.toJson<String?>(template),
       'inputDevice': serializer.toJson<String?>(inputDevice),
+      'contentType': serializer.toJson<String?>(contentType),
+      'expectedSpeakers': serializer.toJson<int?>(expectedSpeakers),
+      'sourceUrl': serializer.toJson<String?>(sourceUrl),
     };
   }
 
@@ -1169,6 +1279,9 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
     Value<String?> contextNotes = const Value.absent(),
     Value<String?> template = const Value.absent(),
     Value<String?> inputDevice = const Value.absent(),
+    Value<String?> contentType = const Value.absent(),
+    Value<int?> expectedSpeakers = const Value.absent(),
+    Value<String?> sourceUrl = const Value.absent(),
   }) => MeetingRow(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -1183,6 +1296,11 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
     contextNotes: contextNotes.present ? contextNotes.value : this.contextNotes,
     template: template.present ? template.value : this.template,
     inputDevice: inputDevice.present ? inputDevice.value : this.inputDevice,
+    contentType: contentType.present ? contentType.value : this.contentType,
+    expectedSpeakers: expectedSpeakers.present
+        ? expectedSpeakers.value
+        : this.expectedSpeakers,
+    sourceUrl: sourceUrl.present ? sourceUrl.value : this.sourceUrl,
   );
   MeetingRow copyWithCompanion(MeetingsCompanion data) {
     return MeetingRow(
@@ -1213,6 +1331,13 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
       inputDevice: data.inputDevice.present
           ? data.inputDevice.value
           : this.inputDevice,
+      contentType: data.contentType.present
+          ? data.contentType.value
+          : this.contentType,
+      expectedSpeakers: data.expectedSpeakers.present
+          ? data.expectedSpeakers.value
+          : this.expectedSpeakers,
+      sourceUrl: data.sourceUrl.present ? data.sourceUrl.value : this.sourceUrl,
     );
   }
 
@@ -1231,7 +1356,10 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
           ..write('expectedAttendeesJson: $expectedAttendeesJson, ')
           ..write('contextNotes: $contextNotes, ')
           ..write('template: $template, ')
-          ..write('inputDevice: $inputDevice')
+          ..write('inputDevice: $inputDevice, ')
+          ..write('contentType: $contentType, ')
+          ..write('expectedSpeakers: $expectedSpeakers, ')
+          ..write('sourceUrl: $sourceUrl')
           ..write(')'))
         .toString();
   }
@@ -1251,6 +1379,9 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
     contextNotes,
     template,
     inputDevice,
+    contentType,
+    expectedSpeakers,
+    sourceUrl,
   );
   @override
   bool operator ==(Object other) =>
@@ -1268,7 +1399,10 @@ class MeetingRow extends DataClass implements Insertable<MeetingRow> {
           other.expectedAttendeesJson == this.expectedAttendeesJson &&
           other.contextNotes == this.contextNotes &&
           other.template == this.template &&
-          other.inputDevice == this.inputDevice);
+          other.inputDevice == this.inputDevice &&
+          other.contentType == this.contentType &&
+          other.expectedSpeakers == this.expectedSpeakers &&
+          other.sourceUrl == this.sourceUrl);
 }
 
 class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
@@ -1285,6 +1419,9 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
   final Value<String?> contextNotes;
   final Value<String?> template;
   final Value<String?> inputDevice;
+  final Value<String?> contentType;
+  final Value<int?> expectedSpeakers;
+  final Value<String?> sourceUrl;
   final Value<int> rowid;
   const MeetingsCompanion({
     this.id = const Value.absent(),
@@ -1300,6 +1437,9 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
     this.contextNotes = const Value.absent(),
     this.template = const Value.absent(),
     this.inputDevice = const Value.absent(),
+    this.contentType = const Value.absent(),
+    this.expectedSpeakers = const Value.absent(),
+    this.sourceUrl = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   MeetingsCompanion.insert({
@@ -1316,6 +1456,9 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
     this.contextNotes = const Value.absent(),
     this.template = const Value.absent(),
     this.inputDevice = const Value.absent(),
+    this.contentType = const Value.absent(),
+    this.expectedSpeakers = const Value.absent(),
+    this.sourceUrl = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -1335,6 +1478,9 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
     Expression<String>? contextNotes,
     Expression<String>? template,
     Expression<String>? inputDevice,
+    Expression<String>? contentType,
+    Expression<int>? expectedSpeakers,
+    Expression<String>? sourceUrl,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1352,6 +1498,9 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
       if (contextNotes != null) 'context_notes': contextNotes,
       if (template != null) 'template': template,
       if (inputDevice != null) 'input_device': inputDevice,
+      if (contentType != null) 'content_type': contentType,
+      if (expectedSpeakers != null) 'expected_speakers': expectedSpeakers,
+      if (sourceUrl != null) 'source_url': sourceUrl,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1370,6 +1519,9 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
     Value<String?>? contextNotes,
     Value<String?>? template,
     Value<String?>? inputDevice,
+    Value<String?>? contentType,
+    Value<int?>? expectedSpeakers,
+    Value<String?>? sourceUrl,
     Value<int>? rowid,
   }) {
     return MeetingsCompanion(
@@ -1387,6 +1539,9 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
       contextNotes: contextNotes ?? this.contextNotes,
       template: template ?? this.template,
       inputDevice: inputDevice ?? this.inputDevice,
+      contentType: contentType ?? this.contentType,
+      expectedSpeakers: expectedSpeakers ?? this.expectedSpeakers,
+      sourceUrl: sourceUrl ?? this.sourceUrl,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1435,6 +1590,15 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
     if (inputDevice.present) {
       map['input_device'] = Variable<String>(inputDevice.value);
     }
+    if (contentType.present) {
+      map['content_type'] = Variable<String>(contentType.value);
+    }
+    if (expectedSpeakers.present) {
+      map['expected_speakers'] = Variable<int>(expectedSpeakers.value);
+    }
+    if (sourceUrl.present) {
+      map['source_url'] = Variable<String>(sourceUrl.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1457,6 +1621,9 @@ class MeetingsCompanion extends UpdateCompanion<MeetingRow> {
           ..write('contextNotes: $contextNotes, ')
           ..write('template: $template, ')
           ..write('inputDevice: $inputDevice, ')
+          ..write('contentType: $contentType, ')
+          ..write('expectedSpeakers: $expectedSpeakers, ')
+          ..write('sourceUrl: $sourceUrl, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -9491,6 +9658,9 @@ typedef $$MeetingsTableCreateCompanionBuilder = MeetingsCompanion Function({
   Value<String?> contextNotes,
   Value<String?> template,
   Value<String?> inputDevice,
+  Value<String?> contentType,
+  Value<int?> expectedSpeakers,
+  Value<String?> sourceUrl,
   Value<int> rowid,
 });
 typedef $$MeetingsTableUpdateCompanionBuilder = MeetingsCompanion Function({
@@ -9507,6 +9677,9 @@ typedef $$MeetingsTableUpdateCompanionBuilder = MeetingsCompanion Function({
   Value<String?> contextNotes,
   Value<String?> template,
   Value<String?> inputDevice,
+  Value<String?> contentType,
+  Value<int?> expectedSpeakers,
+  Value<String?> sourceUrl,
   Value<int> rowid,
 });
 
@@ -9786,6 +9959,21 @@ class $$MeetingsTableFilterComposer
 
   ColumnFilters<String> get inputDevice => $composableBuilder(
     column: $table.inputDevice,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get contentType => $composableBuilder(
+    column: $table.contentType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get expectedSpeakers => $composableBuilder(
+    column: $table.expectedSpeakers,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceUrl => $composableBuilder(
+    column: $table.sourceUrl,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -10113,6 +10301,21 @@ class $$MeetingsTableOrderingComposer
     column: $table.inputDevice,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get contentType => $composableBuilder(
+    column: $table.contentType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get expectedSpeakers => $composableBuilder(
+    column: $table.expectedSpeakers,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourceUrl => $composableBuilder(
+    column: $table.sourceUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$MeetingsTableAnnotationComposer
@@ -10176,6 +10379,19 @@ class $$MeetingsTableAnnotationComposer
     column: $table.inputDevice,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get contentType => $composableBuilder(
+    column: $table.contentType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get expectedSpeakers => $composableBuilder(
+    column: $table.expectedSpeakers,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get sourceUrl =>
+      $composableBuilder(column: $table.sourceUrl, builder: (column) => column);
 
   Expression<T> segmentsRefs<T extends Object>(
     Expression<T> Function($$SegmentsTableAnnotationComposer a) f,
@@ -10483,6 +10699,9 @@ class $$MeetingsTableTableManager
                 Value<String?> contextNotes = const Value.absent(),
                 Value<String?> template = const Value.absent(),
                 Value<String?> inputDevice = const Value.absent(),
+                Value<String?> contentType = const Value.absent(),
+                Value<int?> expectedSpeakers = const Value.absent(),
+                Value<String?> sourceUrl = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MeetingsCompanion(
                 id: id,
@@ -10498,6 +10717,9 @@ class $$MeetingsTableTableManager
                 contextNotes: contextNotes,
                 template: template,
                 inputDevice: inputDevice,
+                contentType: contentType,
+                expectedSpeakers: expectedSpeakers,
+                sourceUrl: sourceUrl,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -10515,6 +10737,9 @@ class $$MeetingsTableTableManager
                 Value<String?> contextNotes = const Value.absent(),
                 Value<String?> template = const Value.absent(),
                 Value<String?> inputDevice = const Value.absent(),
+                Value<String?> contentType = const Value.absent(),
+                Value<int?> expectedSpeakers = const Value.absent(),
+                Value<String?> sourceUrl = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MeetingsCompanion.insert(
                 id: id,
@@ -10530,6 +10755,9 @@ class $$MeetingsTableTableManager
                 contextNotes: contextNotes,
                 template: template,
                 inputDevice: inputDevice,
+                contentType: contentType,
+                expectedSpeakers: expectedSpeakers,
+                sourceUrl: sourceUrl,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

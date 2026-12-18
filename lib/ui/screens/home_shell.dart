@@ -4,6 +4,8 @@
 // library, settings), a "recording in progress" bar, and the Ctrl+N
 // shortcut for a new meeting (with the optional meeting-context form).
 
+import '../../features/link_import/link_import_ui.dart'
+    show SharedLinkListener;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -175,9 +177,13 @@ class HomeShell extends ConsumerWidget {
       child: SharedAudioListener(
         onImport: () =>
             ref.read(shellTabProvider.notifier).show(ShellTab.meetings),
-        child: Focus(
-          autofocus: true,
-          child: IncomingPackageListener(child: scaffold),
+        child: SharedLinkListener(
+          onShared: () =>
+              ref.read(shellTabProvider.notifier).show(ShellTab.meetings),
+          child: Focus(
+            autofocus: true,
+            child: IncomingPackageListener(child: scaffold),
+          ),
         ),
       ),
     );

@@ -31,8 +31,9 @@ enum AudioContainer {
   /// Raw AAC in ADTS frames.
   aac('AAC', ['aac']),
 
-  /// MPEG-4 (M4A / MP4 / M4B), usually AAC or ALAC.
-  mp4('M4A', ['m4a', 'mp4', 'm4b', 'mov']),
+  /// MPEG-4 / QuickTime (M4A / MP4 / M4B / MOV / M4V): the audio track
+  /// of a video is decoded the same way.
+  mp4('M4A', ['m4a', 'mp4', 'm4b', 'mov', 'm4v']),
 
   /// 3GPP / 3GPP2 (Android call recorders: AMR or AAC inside).
   threeGp('3GP', ['3gp', '3gpp', '3g2']),
@@ -58,11 +59,14 @@ enum AudioContainer {
   /// AIFF / AIFC.
   aiff('AIFF', ['aif', 'aiff', 'aifc']),
 
-  /// WebM / Matroska audio.
-  webm('WEBM', ['webm', 'weba', 'mka']),
+  /// WebM / Matroska (audio or video: MKA, MKV).
+  webm('WEBM', ['webm', 'weba', 'mka', 'mkv']),
 
-  /// Windows Media Audio.
-  wma('WMA', ['wma']);
+  /// Windows Media / ASF (WMA, WMV).
+  wma('WMA', ['wma', 'wmv', 'asf']),
+
+  /// AVI video (Windows Media Foundation decodes its audio track).
+  avi('AVI', ['avi']);
 
   const AudioContainer(this.label, this.extensions);
 
@@ -79,13 +83,24 @@ final List<String> kImportExtensions = [
 ];
 
 /// MIME types offered to the file chooser (Android) and claimed by the
-/// share intent filter.
+/// share intent filter. Videos are accepted: only their audio track is
+/// read.
 const List<String> kImportMimeTypes = [
   'audio/*',
+  'video/*',
   'video/mp4',
   'video/3gpp',
   'application/ogg',
 ];
+
+/// Extensions that are video containers (shown as «فيديو»).
+const Set<String> kVideoExtensions = {
+  'mp4', 'mov', 'm4v', 'mkv', 'webm', 'avi', 'wmv', 'asf', '3gp', '3g2',
+};
+
+/// True when [fileName] looks like a video file (by extension).
+bool isVideoFileName(String fileName) =>
+    kVideoExtensions.contains(fileExtension(fileName));
 
 /// Uniform type identifiers offered to the iOS document picker. Unknown
 /// identifiers are ignored by the picker; `public.audio` covers the system
@@ -107,6 +122,12 @@ const List<String> kImportUtis = [
   'org.xiph.ogg',
   'org.xiph.ogg-audio',
   'org.xiph.opus',
+  'public.movie',
+  'com.apple.quicktime-movie',
+  'com.apple.m4v-video',
+  'public.avi',
+  'org.matroska.mkv',
+  'org.webmproject.webm',
 ];
 
 /// Extension of [fileName] (lower case, without the dot), or ''.
@@ -172,6 +193,9 @@ SniffResult sniffAudioHeader(Uint8List head) {
   }
   if (_ascii(head, 0, 'RF64') && _ascii(head, 8, 'WAVE')) {
     return const SniffedAudio(AudioContainer.wav);
+  }
+  if (_ascii(head, 0, 'RIFF') && _ascii(head, 8, 'AVI ')) {
+    return const SniffedAudio(AudioContainer.avi);
   }
   if (_ascii(head, 0, 'FORM') &&
       (_ascii(head, 8, 'AIFF') || _ascii(head, 8, 'AIFC'))) {

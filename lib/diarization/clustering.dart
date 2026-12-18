@@ -98,6 +98,7 @@ class RefinementResult {
     required List<RefinedCluster> clusters,
     required Map<String, String> clusterIdBySegment,
     required List<String> skippedSegmentIds,
+    this.blendedVoiceprintIds = const {},
   })  : clusters = List.unmodifiable(clusters),
         clusterIdBySegment = Map.unmodifiable(clusterIdBySegment),
         skippedSegmentIds = List.unmodifiable(skippedSegmentIds),
@@ -115,6 +116,10 @@ class RefinementResult {
   final List<String> skippedSegmentIds;
 
   final Map<String, RefinedCluster> _byId;
+
+  /// Saved voiceprints found to blend several voices of the meeting
+  /// (`refineSpeakersAdaptive`); empty from [refineSpeakers].
+  final Set<String> blendedVoiceprintIds;
 
   /// Cluster id → centroid.
   Map<String, Float32List> get centroids =>
@@ -179,6 +184,8 @@ RefinementResult refineSpeakers({
   double maxSegmentWeightSec = 4,
   int maxMatrixItems = 3000,
   Map<String, ChannelProfile> channelProfiles = const {},
+  double Function(Speaker speaker)? linkThresholdOf,
+  Set<String>? mergeVoiceprintIds,
 }) {
   if (!clusterThreshold.isFinite) {
     throw ArgumentError.value(clusterThreshold, 'clusterThreshold');
@@ -214,6 +221,8 @@ RefinementResult refineSpeakers({
       maxSegmentWeightSec: maxSegmentWeightSec,
       maxMatrixItems: maxMatrixItems,
       channelProfiles: channelProfiles,
+      linkThresholdOf: linkThresholdOf,
+      mergeVoiceprintIds: mergeVoiceprintIds,
     );
   }
 
@@ -336,10 +345,11 @@ RefinementResult refineSpeakers({
     }
   }
   final claimed = {for (final a in anchorSpeakers) a};
-  final candidates = <(String, Float32List)>[
+  final candidates = <(String, Float32List, double)>[
     for (final s in knownSpeakers)
       if (!claimed.contains(s.id))
-        if (voiceprintOf(s.id) case final vp?) (s.id, vp),
+        if (voiceprintOf(s.id) case final vp?)
+          (s.id, vp, linkThresholdOf?.call(s) ?? linkThreshold),
   ];
   final free = [for (final g in clusters) if (g.anchor == null) g];
   if (free.isNotEmpty && candidates.isNotEmpty) {
@@ -349,7 +359,10 @@ RefinementResult refineSpeakers({
     ];
     final w = [
       for (final row in sims)
-        [for (final s in row) s >= linkThreshold ? s - linkThreshold + 1e-9 : 0.0],
+        [
+          for (var c = 0; c < row.length; c++)
+            row[c] >= candidates[c].$3 ? row[c] - candidates[c].$3 + 1e-9 : 0.0,
+        ],
     ];
     final match = hungarianMaximize(w);
     for (var r = 0; r < free.length; r++) {
@@ -378,7 +391,17 @@ RefinementResult refineSpeakers({
         bestId = id;
       }
     }
-    if (bestId == null || bestS < linkThreshold) continue;
+    if (bestId == null) continue;
+    // Only trusted voiceprints may join two clusters (a voiceprint that
+    // blends several voices would otherwise swallow all of them).
+    if (mergeVoiceprintIds != null && !mergeVoiceprintIds.contains(bestId)) {
+      continue;
+    }
+    final bestSpeaker = speakerById[bestId];
+    final bestThreshold = bestSpeaker == null
+        ? linkThreshold
+        : (linkThresholdOf?.call(bestSpeaker) ?? linkThreshold);
+    if (bestS < bestThreshold) continue;
     _Group? target;
     for (final o in clusters) {
       if (!identical(o, g) && o.linkedSpeakerId == bestId) target = o;
@@ -440,6 +463,8 @@ RefinementResult _refinePartitioned({
   required double maxSegmentWeightSec,
   required int maxMatrixItems,
   required Map<String, ChannelProfile> channelProfiles,
+  double Function(Speaker speaker)? linkThresholdOf,
+  Set<String>? mergeVoiceprintIds,
 }) {
   final order = <String, int>{
     for (var i = 0; i < items.length; i++) items[i].$1: i,
@@ -467,6 +492,8 @@ RefinementResult _refinePartitioned({
       voiceprintMergeThreshold: voiceprintMergeThreshold,
       maxSegmentWeightSec: maxSegmentWeightSec,
       maxMatrixItems: maxMatrixItems,
+      linkThresholdOf: linkThresholdOf,
+      mergeVoiceprintIds: mergeVoiceprintIds,
       channelProfiles: {
         for (final id in ids)
           if (channelProfiles[id] case final p?) id: p.withoutPartition(),

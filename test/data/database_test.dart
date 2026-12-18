@@ -104,9 +104,9 @@ void main() {
       );
     });
 
-    test('schema version is 6 (v1.2 consistency checker)', () {
-      expect(db.schemaVersion, 6);
-      expect(AppDatabase.currentSchemaVersion, 6);
+    test('schema version is 7 (v1.2.1 content types)', () {
+      expect(db.schemaVersion, 7);
+      expect(AppDatabase.currentSchemaVersion, 7);
     });
 
     test('blob columns store raw bytes', () async {

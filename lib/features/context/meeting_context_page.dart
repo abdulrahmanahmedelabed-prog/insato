@@ -15,6 +15,9 @@ import '../../session/providers.dart';
 import '../../ui/strings_ar.dart';
 import '../../ui/widgets/common.dart';
 import '../../ui/widgets/dialogs.dart';
+import '../content_types/content_type_widgets.dart'
+    show ContentTypeField, ConversationConsentNotice, SpeakerCountField;
+import '../content_types/strings.dart' show CTS;
 import '../meeting_bot/meeting_bot_screen.dart' show MeetingBotEntryTile;
 import '../official/strings.dart' show OS;
 import '../official/template_picker.dart' show TemplatePickerField;
@@ -91,6 +94,8 @@ class _MeetingContextPageState extends ConsumerState<MeetingContextPage> {
   late String? _template = widget.initial.context.template;
   late List<String>? _languages = widget.initial.speech.languages;
   late ArabicDialect? _dialect = widget.initial.speech.dialect;
+  late String? _contentType = widget.initial.context.contentType;
+  late int? _expectedSpeakers = widget.initial.context.expectedSpeakers;
   String? _agendaError;
   String? _attendeeError;
   bool _closing = false;
@@ -115,6 +120,10 @@ class _MeetingContextPageState extends ConsumerState<MeetingContextPage> {
       clearContextNotes: _notes.text.trim().isEmpty,
       template: _template,
       clearTemplate: _template == null,
+      contentType: _contentType,
+      clearContentType: _contentType == null,
+      expectedSpeakers: _expectedSpeakers,
+      clearExpectedSpeakers: _expectedSpeakers == null,
     ),
     meetingTerms: _terms,
     speech: MeetingSpeechOverride(languages: _languages, dialect: _dialect),
@@ -284,14 +293,34 @@ class _MeetingContextPageState extends ConsumerState<MeetingContextPage> {
                     ),
                     onChanged: (_) => setState(() {}),
                   ),
+                  // v1.2.1: what is being recorded, and how many voices.
                   const SectionHeader(
-                    OS.templateHeader,
-                    icon: Icons.gavel_rounded,
+                    CTS.header,
+                    icon: Icons.category_outlined,
                   ),
-                  TemplatePickerField(
-                    value: _template,
-                    onChanged: (v) => setState(() => _template = v),
+                  ContentTypeField(
+                    value: _contentType,
+                    onChanged: (v) => setState(() => _contentType = v),
                   ),
+                  if (_contentType == ContentType.conversation.id)
+                    const ConversationConsentNotice(),
+                  const SizedBox(height: 8),
+                  SpeakerCountField(
+                    value: _expectedSpeakers,
+                    onChanged: (v) => setState(() => _expectedSpeakers = v),
+                  ),
+                  // Official templates belong to meetings only.
+                  if (ContentType.tryParse(_contentType)?.isMeeting ??
+                      true) ...[
+                    const SectionHeader(
+                      OS.templateHeader,
+                      icon: Icons.gavel_rounded,
+                    ),
+                    TemplatePickerField(
+                      value: _template,
+                      onChanged: (v) => setState(() => _template = v),
+                    ),
+                  ],
                   if (before) ..._audioSection(),
                   ..._agendaSection(theme),
                   ..._attendeesSection(theme, speakers),

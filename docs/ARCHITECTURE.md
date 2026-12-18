@@ -54,7 +54,7 @@ Targets: **Android, iOS, Windows** from one Flutter codebase.
 | Multi-device (v1.2 C) | LAN WebSocket (dart:io) + ChaCha20-Poly1305 (package:cryptography), mDNS (bonsoir), QR (qr / mobile_scanner), pure-Dart clock sync, cross-correlation and fusion | No internet, no server; works on Android, iOS and Windows; fully unit-tested on localhost |
 | Phone-call mode | Windows: microphone + WASAPI loopback as two aligned channels, side per segment by activity with echo suppression; elsewhere bandwidth of the speakerphone audio; hard diarization partition per side; telephone audio profile | Remote and local voices never mixed; no internet on the remote side, no telephony API |
 | Live call (v1.2) | flutter_webrtc 1.6 (audio + data channel, DTLS-SRTP, STUN / optional TURN); signaling over a configurable WebSocket relay we do not operate (`tools/signaling_server.dart` or the Cloudflare Worker), sealed with a key from the call code | Internet calls between two devices with no Insato server; the relay can neither read nor impersonate |
-| Database | drift schema v6 (v1.2: `official_records`, `minutes_versions`, `minutes_signatures`; v1.2 D: `consistency_findings`, `resolution_annotations`), migrations tested from v1–v5 snapshots (real v5 data upgraded in `test/data/migration_test.dart`) | Upgrades keep all data |
+| Database | drift schema v7 (v1.2: `official_records`, `minutes_versions`, `minutes_signatures`; v1.2 D: `consistency_findings`, `resolution_annotations`; v1.2.1: `meetings.content_type`, `expected_speakers`, `source_url`), migrations tested from v1–v6 snapshots (real v5 / v6 data upgraded in `test/data/migration_test.dart`) | Upgrades keep all data |
 
 ## Module layout (`lib/`)
 
@@ -418,6 +418,30 @@ Pure-Dart modules (`core/`, `audio/pcm.dart`, `audio/wav_writer.dart`,
   (`lib/speech/dialect_correction.dart`) sends suspicious segments with
   context to Gemini / Groq chat, validates per-segment JSON and keeps the
   originals under `asr_correction_undo:<id>`.
+## v1.2.1 speaker separation fixes
+
+Field report: several voices (a video played aloud, people in the room)
+all labelled «متحدث 1». Causes and fixes (`lib/diarization/`):
+
+| Cause | Fix | Where |
+|---|---|---|
+| One threshold for every model; ResNet34 puts different voices through one loudspeaker at 0.5–0.65 | `SpeakerModelCalibration` per model (match / refine / link, bounds, `minEmbedMs` 1.5 s, unnamed-voiceprint penalty, consistency drop); a customised Settings value shifts them all | `speaker_calibration.dart` |
+| Fixed offline cut (0.5) | `estimateSpeakerClustering`: full average-linkage dendrogram of the long items, weighted silhouette for 2…12 clusters, threshold between the chosen merges, clamped to the model's bounds; no structure → calibrated threshold; `MeetingContext.expectedSpeakers` (context page) or a Gemini cross-check forces the count | `speaker_count.dart` |
+| Short / noisy embeddings | `mergeShortNeighbours`: consecutive segments < 1.5 s of one live speaker / call side (gap ≤ 600 ms, never locked ones) clustered as one duration-weighted item, expanded back after | `speaker_count.dart` |
+| An automatic voiceprint learned from a collapsed meeting = the average of everybody, matched everyone | `blendedVoiceprints` (reaches its link threshold for ≥ 2 estimated clusters about equally); excluded from linking (unnamed) and never merges clusters (`refineSpeakers(mergeVoiceprintIds:, linkThresholdOf:)`); `PostProcessor` forgets blended unnamed voiceprints | `speaker_count.dart`, `clustering.dart`, `post_processor.dart` |
+| Live centroid drift / permissive joins | `SpeakerTracker(consistencyDrop:)`: a long segment joins a cluster only if its similarity to the cluster's own speech (no voiceprint prior) reaches the pairwise threshold grown for the centroid size (√(n/(1+(n−1)·0.7)), ≤ 1.15×) and the cluster's usual self-similarity − drop; unnamed voiceprints need +0.08 | `speaker_tracker.dart`, session / reprocess wiring |
+
+`refineSpeakersAdaptive` wraps `refineSpeakers`; `PostProcessor(adaptiveDiarization: true)` in production (tests of the fixed path keep the default `false`). Model choice: `SpeakerSeparationStore` (`speaker_model_id`, `speaker_hint:<meeting>`), `SherpaSessionEnginesFactory(preferredSpeakerModel:)` → `SessionEngines.speakerModelId` → calibration; the catalog adds `3dspeaker-campplus-zh-en`. Gemini cross-check (`features/speaker_separation/gemini_speaker_check.dart`): ≤ 12 min at 8 kHz inline → transcript with speaker labels → distinct voices (≥ 3 s) → hint → refinement. Synthetic reproductions: `test/diarization/speaker_separation_test.dart`, `test/session/adaptive_refinement_test.dart`.
+
+## v1.2.1 content types («نوع التسجيل»)
+
+`ContentType` (`lib/core/content_type.dart`): official / team meeting, conversation, lecture, interview, call, media. Stored in `meetings.content_type` (schema v7, with `expected_speakers` and `source_url`; `MeetingContext.contentType / expectedSpeakers`, `Meeting.sourceUrl`). Null = team meeting (all earlier meetings). `suggestContentType` (keywords, call / video hints; no evidence → meeting) runs before automatic minutes when no type was chosen.
+
+Non-meeting types: `lib/minutes/content_prompt.dart` — `ContentSpec` (role, tone, sections of shapes point / titled / qa / chapter / quote / term), strict `contentJsonSchema`, `contentSystemPrompt`, `buildContentUserMessage`, `parseContentAnswer` (unknown evidence dropped, chapter times parsed or taken from the first evidence line). `StructuredMinutesEngine` branches on `meeting.type`; the answer is a `Minutes` with `contentType` + `sections` (meeting minutes keep their exact v1.2 JSON, so approval hashes are unchanged). UI: `features/content_types/` (type field + speaker count on the context page, `ContentTypeCard` with change → regenerate, consent reminder for conversations, list badge, `ContentOutputView`, `VideoEvidenceChips`). Meeting-only: official card and menu, superseded resolutions, tasks and consistency tabs, automatic consistency check. Exports: `lib/minutes/content_export.dart` (one outline → Markdown, text, PDF, Word).
+
+## v1.2.1 link and video import («من رابط»)
+
+`lib/features/link_import/`: `classifyMediaLink` (YouTube forms → video id; Drive → `drive.usercontent.google.com/download?…&confirm=t`; Dropbox `dl=1`; OneDrive shares API `u!base64url`; SharePoint `download=1`; private / local addresses refused), `downloadMedia` (streamed to the temp folder, progress, cancel, 1 GiB limit, HTML / non-media refused by content, name from Content-Disposition, extension from magic bytes) → `ImportJobController` (`ImportRequest.sourceUrl / context`). YouTube is never downloaded: with Gemini set up and accepted, `transcribeWithGemini` sends `file_data.file_uri` (public video URL, before the text part, `mediaResolution` low) with a strict transcript schema → `createMeetingFromTranscript` (one automatic speaker per label, no audio, `sourceUrl`, type media) → automatic output; evidence opens the video at `&t=Ns` (url_launcher). `GeminiClient.generateStructured(mediaParts:, extraConfig:)` is the only, additive change to the client. Video containers: `m4v`, `mkv`, `wmv` / `asf`, `avi` (RIFF AVI magic) added to `audio_formats.dart`; Android intent filters `video/*` and SEND `text/plain` (`insato/shared_link`), iOS document types `public.movie`. iOS has no share target for text (needs a share extension): paste the link.
 
 ## Free cloud transcription (Groq Whisper)
 
@@ -535,13 +559,16 @@ loses the side attribution; a call is not combined with a multi-device hub.
 ## Speaker identification details
 
 * Embeddings are L2-normalised; similarity = cosine.
-* **Online** (`SpeakerTracker`): for each segment ≥ 1.0 s, compare to
-  meeting-local clusters first, then to global voiceprints. Accept best match if
-  `sim ≥ matchThreshold` (default 0.55). Otherwise open a new local cluster,
+* **Online** (`SpeakerTracker`): for each segment ≥ 1.5 s (v1.2.1,
+  calibration `minEmbedMs`), compare to meeting-local clusters first, then to
+  global voiceprints. Accept best match if `sim ≥ matchThreshold` (per-model
+  calibration, v1.2.1; 0.62 for ResNet34) and the stricter consistency rule
+  holds (see "v1.2.1 speaker separation fixes"). Otherwise open a new local cluster,
   labelled `متحدث N`. Segments < 1.0 s inherit the previous speaker if the gap is
   < 1.5 s, else are assigned by best match without creating clusters.
 * **Offline refinement** on stop: average-linkage agglomerative clustering over
-  all embeddings (threshold `refineThreshold`, default 0.5); clusters are mapped
+  all embeddings (v1.2.1: threshold estimated per meeting, see
+  `refineSpeakersAdaptive`; the fixed 0.5 remains only for `adaptiveDiarization: false`); clusters are mapped
   back to global speakers by centroid similarity (≥ `enrollThreshold` 0.6 links
   to an existing voiceprint, else a new speaker record is created).
 * Voiceprint update: `centroid = normalize((c·n + Σe) / (n + k))`, capped `n`

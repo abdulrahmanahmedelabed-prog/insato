@@ -54,6 +54,8 @@ const fs.XTypeGroup kAudioTypeGroup = fs.XTypeGroup(
     'wav', 'wave', 'mp3', 'aac', 'm4a', 'mp4', 'm4b', 'mov', '3gp', '3gpp',
     '3g2', 'amr', 'awb', 'ogg', 'oga', 'opus', 'flac', 'caf', 'aif', 'aiff',
     'aifc', 'webm', 'weba', 'mka', 'wma',
+    // Videos: only the audio track is read.
+    'm4v', 'mkv', 'avi', 'wmv', 'asf',
   ],
   mimeTypes: kImportMimeTypes,
   uniformTypeIdentifiers: kImportUtis,

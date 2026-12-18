@@ -597,8 +597,11 @@ class GeminiClient {
     GeminiSchemaMode mode = GeminiSchemaMode.jsonSchema,
     String? continuationToken,
     List<Map<String, dynamic>> userParts = const [],
+    List<Map<String, dynamic>> mediaParts = const [],
+    Map<String, dynamic> extraConfig = const {},
   }) {
     final config = <String, dynamic>{
+      ...extraConfig,
       'responseMimeType': 'application/json',
       if (mode == GeminiSchemaMode.jsonSchema) 'responseJsonSchema': schema,
       if (mode == GeminiSchemaMode.openApiSchema)
@@ -620,8 +623,11 @@ class GeminiClient {
       'contents': [
         {
           'role': 'user',
+          // Media (an audio clip, a public YouTube video) comes before the
+          // text, as the Gemini docs recommend.
           'parts': [
             ...userParts,
+            ...mediaParts,
             {'text': user},
           ],
         },
@@ -681,6 +687,8 @@ class GeminiClient {
     void Function(int receivedChars)? onDelta,
     void Function(GeminiPhase phase, int attempt, Duration? wait)? onPhase,
     List<Map<String, dynamic>> userParts = const [],
+    List<Map<String, dynamic>> mediaParts = const [],
+    Map<String, dynamic> extraConfig = const {},
   }) async {
     _checkKey();
     _checkGate();
@@ -697,6 +705,8 @@ class GeminiClient {
           onDelta,
           (p) => onPhase?.call(p, attempt, null),
           userParts,
+          mediaParts,
+          extraConfig,
         );
         return r;
       } on _SchemaRejected catch (e) {
@@ -754,8 +764,10 @@ class GeminiClient {
     Map<String, dynamic> schema,
     void Function(int)? onDelta,
     void Function(GeminiPhase) phase,
-    List<Map<String, dynamic>> userParts,
-  ) async {
+    List<Map<String, dynamic>> userParts, [
+    List<Map<String, dynamic>> mediaParts = const [],
+    Map<String, dynamic> extraConfig = const {},
+  ]) async {
     final text = StringBuffer();
     String? token;
     var usage = const GeminiUsage();
@@ -768,6 +780,8 @@ class GeminiClient {
           mode: _mode,
           continuationToken: token,
           userParts: userParts,
+          mediaParts: mediaParts,
+          extraConfig: extraConfig,
         ),
       );
       final base = text.length;

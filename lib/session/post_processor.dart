@@ -47,6 +47,10 @@ import '../data/meeting_speech_prefs.dart';
 import '../data/secure_settings.dart';
 import '../diarization/channel_cue.dart';
 import '../diarization/clustering.dart';
+import '../diarization/speaker_calibration.dart';
+import '../diarization/speaker_count.dart';
+import '../features/speaker_separation/speaker_separation_settings.dart'
+    show calibrationForEmbeddings;
 import '../diarization/speaker_tracker.dart';
 import '../diarization/vector_math.dart';
 import '../speech/arabic_dialects.dart' show ArabicDialect;
@@ -270,7 +274,23 @@ class RefinementInput {
     required this.linkThreshold,
     required this.lockedAssignments,
     this.channelProfiles = const {},
+    this.calibration,
+    this.timings = const {},
+    this.speakerCountHint,
   });
+
+  /// Per-model calibration; when given, the refinement estimates the
+  /// threshold for this meeting, merges short neighbours and guards against
+  /// blended voiceprints ([refineSpeakersAdaptive]); [clusterThreshold] and
+  /// [linkThreshold] are then only the fallback / link base.
+  final SpeakerModelCalibration? calibration;
+
+  /// Segment id → (start ms, end ms, live speaker / call side) for merging
+  /// short neighbours (adaptive refinement only).
+  final Map<String, (int, int, String?)> timings;
+
+  /// Number of speakers given by the user or a cloud cross-check.
+  final int? speakerCountHint;
 
   /// `(segmentId, embedding, durationMs)` in chronological order.
   final List<(String, Float32List, int)> items;
@@ -297,14 +317,42 @@ typedef RefinementRunner = Future<RefinementResult> Function(
   RefinementInput input,
 );
 
-RefinementResult _refineSync(RefinementInput input) => refineSpeakers(
-  items: input.items,
-  knownSpeakers: input.knownSpeakers,
-  clusterThreshold: input.clusterThreshold,
-  linkThreshold: input.linkThreshold,
-  lockedAssignments: input.lockedAssignments,
-  channelProfiles: input.channelProfiles,
-);
+RefinementResult _refineSync(RefinementInput input) {
+  final cal = input.calibration;
+  if (cal == null) {
+    return refineSpeakers(
+      items: input.items,
+      knownSpeakers: input.knownSpeakers,
+      clusterThreshold: input.clusterThreshold,
+      linkThreshold: input.linkThreshold,
+      lockedAssignments: input.lockedAssignments,
+      channelProfiles: input.channelProfiles,
+    );
+  }
+  final (result, _) = refineSpeakersAdaptive(
+    items: [
+      for (final it in input.items)
+        () {
+          final t = input.timings[it.$1];
+          return DiarizationItem(
+            id: it.$1,
+            embedding: it.$2,
+            startMs: t?.$1 ?? 0,
+            endMs: t?.$2 ?? it.$3,
+            // Without timings nothing is merged (each item its own group).
+            group: t == null ? it.$1 : t.$3,
+          );
+        }(),
+    ],
+    knownSpeakers: input.knownSpeakers,
+    calibration: cal,
+    speakerCountHint: input.speakerCountHint,
+    lockedAssignments: input.lockedAssignments,
+    channelProfiles: input.channelProfiles,
+    linkThreshold: input.linkThreshold,
+  );
+  return result;
+}
 
 /// Default [RefinementRunner]: inline for small meetings, in a background
 /// isolate for large ones (the similarity matrix is O(n²)).
@@ -700,6 +748,9 @@ class PostProcessor {
     this._channelProfilesOf,
     this._callHintOf,
     this._segmentVoiceDevicesOf,
+    this._preferredSpeakerModel,
+    this._speakerCountHintOf,
+    this.adaptiveDiarization = false,
   }) : _minutesFactory = minutesEngineFactory,
        _isActive = isMeetingActive ?? ((_) => false),
        _runRefinement = runRefinement ?? runRefinementInBackground;
@@ -714,6 +765,19 @@ class PostProcessor {
   final AppPaths? _paths;
   final bool Function(String meetingId) _isActive;
   final RefinementRunner _runRefinement;
+
+  /// The speaker embedding model chosen in Settings (null: automatic); picks
+  /// the calibration of the refinement.
+  final Future<String?> Function()? _preferredSpeakerModel;
+
+  /// A speaker-count hint from a cloud cross-check of the meeting (used
+  /// when the user gave none on the context page).
+  final Future<int?> Function(String meetingId)? _speakerCountHintOf;
+
+  /// Per-meeting threshold estimation, short-neighbour merging and
+  /// blended-voiceprint guards ([refineSpeakersAdaptive]); false keeps the
+  /// fixed v1.2 thresholds.
+  final bool adaptiveDiarization;
 
   /// Runs after new minutes (and their artifacts) were saved: the speaker
   /// profiles (F16) of opted-in speakers are merged with the meeting's
@@ -828,16 +892,67 @@ class PostProcessor {
         // No multi-device cue; the voices alone decide.
       }
     }
+    SpeakerModelCalibration? calibration;
+    int? hint;
+    Map<String, (int, int, String?)> timings = const {};
+    if (adaptiveDiarization) {
+      String? preferred;
+      try {
+        preferred = await _preferredSpeakerModel?.call();
+      } catch (_) {
+        preferred = null;
+      }
+      calibration = calibrationForEmbeddings(
+        items.first.$2.length,
+        preferredModelId: preferred,
+      ).withUserThreshold(settings.matchThreshold);
+      hint = (await _meetings.get(meetingId))?.context.expectedSpeakers;
+      if (hint == null) {
+        try {
+          hint = await _speakerCountHintOf?.call(meetingId);
+        } catch (_) {
+          hint = null;
+        }
+      }
+      timings = {
+        for (final s in segs)
+          s.id: (
+            s.startMs,
+            s.endMs,
+            // Short neighbours merge within one live speaker and one call
+            // side / device.
+            '${s.speakerId}|${channelProfiles[s.id]?.partition}',
+          ),
+      };
+    }
     final result = await _runRefinement(
       RefinementInput(
         items: items,
         knownSpeakers: known,
-        clusterThreshold: kDefaultRefineClusterThreshold,
-        linkThreshold: math.min(0.95, settings.matchThreshold + 0.05),
+        clusterThreshold:
+            calibration?.refineThreshold ?? kDefaultRefineClusterThreshold,
+        linkThreshold: calibration?.linkThreshold ??
+            math.min(0.95, settings.matchThreshold + 0.05),
         lockedAssignments: locked,
         channelProfiles: channelProfiles,
+        calibration: calibration,
+        timings: timings,
+        speakerCountHint: hint,
       ),
     );
+    // A voiceprint that blends several voices of this meeting (learned from
+    // a meeting collapsed into one speaker) would keep swallowing everyone:
+    // automatic ones are forgotten, user-named ones only stop merging.
+    for (final id in result.blendedVoiceprintIds) {
+      final sp = speakersById[id];
+      if (sp != null && !sp.isNamedByUser) {
+        try {
+          await _speakers.forgetVoice(id);
+        } catch (_) {
+          // Best effort; the guard applies again next time.
+        }
+      }
+    }
 
     final outside = await _segmentCountsBySpeaker(excludeMeetingId: meetingId);
     final inMeeting = {for (final s in segs) ?s.speakerId};
@@ -1232,12 +1347,32 @@ class PostProcessor {
     String meetingId, {
     void Function(double progress, String statusAr)? onProgress,
   }) async {
-    final meeting = await _meetings.get(meetingId);
+    var meeting = await _meetings.get(meetingId);
     if (meeting == null) throw const InsatoException('الاجتماع غير موجود.');
     final segs = await _segments.getForMeeting(meetingId);
     if (!segs.any((s) => s.hasContent)) {
       await _markReadyIfProcessing(meetingId);
       return const MinutesRun(MinutesOutcome.skippedEmpty);
+    }
+    // v1.2.1: a recording whose type was never chosen (imports, «تخطٍّ
+    // وابدأ») gets the type its transcript suggests; the user can change
+    // it and regenerate.
+    if (meeting.context.contentType == null) {
+      final type = suggestContentType(
+        transcript: segs.map((s) => s.text).join(' ').toLowerCase(),
+        speakerCount: {for (final s in segs) ?s.speakerId}.length,
+        officialTemplate: meeting.context.template != null,
+        isCall: await () async {
+          try {
+            return (await _callHintOf?.call(meetingId)) != null;
+          } catch (_) {
+            return false;
+          }
+        }(),
+        fromVideo: meeting.sourceUrl != null,
+      );
+      await _meetings.setContentType(meetingId, type);
+      meeting = (await _meetings.get(meetingId)) ?? meeting;
     }
     final MinutesEngineHandle? handle;
     try {
@@ -1503,15 +1638,24 @@ class PostProcessor {
     final pipeline = SessionPipeline(
       meetingId: meetingId,
       processor: engines.processor,
-      tracker: SpeakerTracker(
-        knownSpeakers: known,
-        matchThreshold: settings.matchThreshold,
-        knownSpeakerThresholdOf: (sp) => knownSpeakerThresholdFor(
-          sp,
-          sessionDeviceKey: meeting.inputDevice,
-          base: settings.matchThreshold,
-        ),
-      ),
+      tracker: () {
+        final cal = speakerCalibrationFor(engines.speakerModelId)
+            .withUserThreshold(settings.matchThreshold);
+        return SpeakerTracker(
+          knownSpeakers: known,
+          matchThreshold: cal.matchThreshold,
+          newSpeakerMinDurationMs: cal.minEmbedMs.toDouble(),
+          consistencyDrop: cal.consistencyDrop,
+          knownSpeakerThresholdOf: (sp) => cal.voiceprintThreshold(
+            knownSpeakerThresholdFor(
+              sp,
+              sessionDeviceKey: meeting.inputDevice,
+              base: cal.matchThreshold,
+            ),
+            namedByUser: sp.isNamedByUser,
+          ),
+        );
+      }(),
       speakers: _speakers,
       segments: _segments,
       sink: (s) async {
@@ -2061,9 +2205,13 @@ class MeetingJobsController extends Notifier<MeetingJobState> {
         ),
       };
     });
-    return job.then((ok) {
+    return job.then((ok) async {
       if (ok && generated && ref.mounted) {
-        startAutomaticConsistencyCheck(ref, meetingId);
+        // The checker compares decisions and tasks: meetings only.
+        final m = await ref.read(meetingRepositoryProvider).get(meetingId);
+        if (ref.mounted && (m == null || m.type.isMeeting)) {
+          startAutomaticConsistencyCheck(ref, meetingId);
+        }
       }
       return ok;
     });

@@ -26,6 +26,10 @@ class MainActivity : FlutterActivity() {
     /** Copy of the package the app was launched with, until Dart asks. */
     private var pendingPackage: String? = null
 
+    // Links shared as text (lib/features/link_import/).
+    private var sharedLinkChannel: MethodChannel? = null
+    private var pendingLink: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // A re-created activity carries the intent it was started with; a
         // share handled before must not be imported again.
@@ -81,10 +85,24 @@ class MainActivity : FlutterActivity() {
         }
         openFileChannel = channel
 
+        val links = MethodChannel(messenger, "insato/shared_link")
+        links.setMethodCallHandler { call, result ->
+            if (call.method == "initial") {
+                result.success(pendingLink)
+                pendingLink = null
+            } else {
+                result.notImplemented()
+            }
+        }
+        sharedLinkChannel = links
+
         val launchedFromHistory =
             ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (!restored && !launchedFromHistory) {
-            if (isAudioShare(intent)) {
+            val text = sharedText(intent)
+            if (text != null) {
+                pendingLink = text
+            } else if (isAudioShare(intent)) {
                 shared.handle(intent)
             } else if (pendingPackage == null) {
                 pendingPackage = copyIncoming(intent)
@@ -95,6 +113,12 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val text = sharedText(intent)
+        if (text != null) {
+            val links = sharedLinkChannel
+            if (links == null) pendingLink = text else links.invokeMethod("shared", text)
+            return
+        }
         if (isAudioShare(intent)) {
             sharedAudio?.handle(intent)
             return
@@ -106,6 +130,17 @@ class MainActivity : FlutterActivity() {
         } else {
             channel.invokeMethod("opened", path)
         }
+    }
+
+    /** The text of a SEND text/plain intent (a shared link); null otherwise. */
+    private fun sharedText(intent: Intent?): String? {
+        if (intent == null || intent.action != Intent.ACTION_SEND) return null
+        if (intent.type?.lowercase()?.startsWith("text/") != true) return null
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+        if (text.isNullOrEmpty()) return null
+        // Handled once: a configuration change must not import it again.
+        intent.action = Intent.ACTION_MAIN
+        return text.take(4000)
     }
 
     /**
@@ -124,7 +159,7 @@ class MainActivity : FlutterActivity() {
         } catch (e: Exception) {
             null
         })?.lowercase() ?: return false
-        return type.startsWith("audio/") || type == "application/ogg" || type == "video/3gpp"
+        return type.startsWith("audio/") || type == "application/ogg" || type.startsWith("video/")
     }
 
     /** The file of a VIEW / SEND intent; null if none. */
@@ -178,6 +213,8 @@ class MainActivity : FlutterActivity() {
         sharedAudio = null
         openFileChannel?.setMethodCallHandler(null)
         openFileChannel = null
+        sharedLinkChannel?.setMethodCallHandler(null)
+        sharedLinkChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 }
