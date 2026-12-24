@@ -1453,14 +1453,14 @@
   {
    "dimension_id": "arabic_asr",
    "rating": "partial",
-   "en": "On-device Whisper or Deepgram Nova-3; dialect accuracy unmeasured, likely weaker than specialists",
-   "ar": "Whisper على الجهاز أو Deepgram Nova-3؛ دقة اللهجات غير مقاسة وغالبًا أضعف من المتخصصين"
+   "en": "Arabic by default, 12 dialects, free Gemini transcription; not yet measured",
+   "ar": "العربية افتراضيًا و12 لهجة وتفريغ Gemini مجاني؛ لم تُقس الدقة بعد"
   },
   {
    "dimension_id": "multilingual",
    "rating": "partial",
-   "en": "Any Whisper/Nova-3 language in; Arabic minutes out; code-switching untested",
-   "ar": "أي لغة يدعمها Whisper أو Nova-3، والمحضر بالعربية؛ المزج بين اللغات لم يُختبر"
+   "en": "Choose one or more spoken languages; never translated; Arabic output",
+   "ar": "اختر لغة أو أكثر؛ بلا ترجمة؛ والمخرج بالعربية"
   },
   {
    "dimension_id": "voice_memory",
@@ -1721,6 +1721,14 @@
    "detail_ar": "تسجيل حضوري، وعدة جوالات عبر نقطة اتصال محلية، ومكالمات هاتفية عبر Phone Link أو مكبّر الصوت، ومكالمة إنصاتو حية مشفّرة، واستيراد التسجيلات، وحزم اجتماع تُدمج لاحقًا دون أي اتصال.",
    "evidence_en": "The reviewed tools are cloud-first; offline options exist only on single platforms (MacWhisper, Pixel Recorder) without minutes in Arabic.",
    "evidence_ar": "الأدوات التي راجعناها سحابية أساسًا، والخيارات دون اتصال محصورة في منصات منفردة (MacWhisper وPixel Recorder) ودون محاضر عربية."
+  },
+  {
+   "title_en": "Not only meetings: conversations, lectures, interviews, videos",
+   "title_ar": "ليس للاجتماعات فقط: محادثات ومحاضرات ومقابلات وفيديوهات",
+   "detail_en": "Pick the recording type and get the right output: minutes for meetings, a friendly summary for a gathering, an outline for a lecture, Q&A for an interview, chapters for a video. Paste a link or a video file to get it for any clip.",
+   "detail_ar": "اختر نوع التسجيل لتحصل على المخرج المناسب: محضر للاجتماع، وملخص ودّي للسهرة، ومخطط للمحاضرة، وأسئلة وأجوبة للمقابلة، وفصول للفيديو. والصق رابطًا أو اختر ملف فيديو لأي مقطع.",
+   "evidence_en": "Most reviewed notetakers target meetings only; few produce Arabic output for lectures or casual conversations.",
+   "evidence_ar": "معظم الأدوات التي راجعناها موجّهة للاجتماعات فقط، وقليل منها يقدّم مخرجًا عربيًا للمحاضرات أو المحادثات."
   }
  ],
  "accuracy_note_en": "No meeting notetaker we reviewed publishes an Arabic word error rate (WER). Insato has none either. Reported figures, all unverified, as of 2026-11-19:\n- Whisper large-v3, the family Insato runs on-device, averages about 36.86% WER (17.21% CER) on the Open Universal Arabic ASR Leaderboard.\n- One vendor table puts Whisper at 46% (Gulf), 59% (Levantine) and 72% (North African) WER.\n- Whisper large-v3-turbo and int8 builds are reported somewhat worse than large-v3.\n- Arabic-specialist models report lower leaderboard averages: Jais-ASR 22.85%, Cohere Transcribe Arabic 25.87% and Munsit 26.68%. All three are vendor-reported.\n- Deepgram Nova-3, Insato's cloud engine, has no public Arabic WER. A competitor (Munsit) reports 35.87% WER for it on Saudi audio.\n- Recent papers report MAI-Transcribe-2 at 13.51%, Gemini at 16.13% and ElevenLabs Scribe at 16.12% on a 120-hour Arabic test.\nThese numbers come from different test sets, text normalization and averaging methods, so they cannot be ranked against each other directly. Speaker diarization reference: open pyannote 3.1 reports 22.7% DER on far-field AMI meetings.",
