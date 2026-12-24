@@ -3,20 +3,25 @@
 // meetings screen shows and can cancel.
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/errors.dart';
+import '../../platform/io.dart';
+import '../../platform/web_support.dart';
 import '../../session/providers.dart';
 import 'audio_decoder.dart';
+import 'gemini_direct_import.dart';
 import 'import_store.dart';
+import 'platform_audio_decoder.dart';
 import 'recording_importer.dart';
 import 'strings.dart';
 
 /// The platform decoder (null where there is none: only WAV imports work).
-/// Android, iOS and Windows have one; overridden in tests.
+/// Android, iOS and Windows have one, the browser build uses Web Audio;
+/// overridden in tests.
 final nativeAudioDecoderProvider = Provider<NativeAudioDecoder?>((ref) {
+  if (kIsWebBuild) return browserAudioDecoder();
   if (Platform.isAndroid || Platform.isIOS || Platform.isWindows) {
     return const MethodChannelAudioDecoder();
   }
@@ -45,6 +50,7 @@ final recordingImporterProvider = Provider<RecordingImporter>((ref) {
     recordingsDir: paths.recordingsDir,
     store: ref.watch(importInfoStoreProvider),
     decoder: ImportAudioDecoder(native: ref.watch(nativeAudioDecoderProvider)),
+    direct: kIsWebBuild ? ref.watch(geminiDirectImportProvider) : null,
   );
 });
 

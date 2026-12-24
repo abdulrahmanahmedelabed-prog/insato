@@ -18,7 +18,6 @@
 // keeps the meeting with its audio so it can be re-processed later.
 
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -29,11 +28,13 @@ import '../../core/errors.dart';
 import '../../core/models.dart';
 import '../../data/repositories.dart';
 import '../../data/secure_settings.dart';
+import '../../platform/io.dart';
 import '../../session/meeting_session_controller.dart';
 import '../../session/post_processor.dart';
 import '../../session/providers.dart' show recordingFileName;
 import 'audio_decoder.dart';
 import 'audio_formats.dart';
+import 'gemini_direct_import.dart';
 import 'import_metadata.dart';
 import 'import_store.dart';
 import 'strings.dart';
@@ -176,8 +177,13 @@ class RecordingImporter {
     required this._recordingsDir,
     required this._store,
     this._decoder = const ImportAudioDecoder(),
+    this._direct,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
+
+  /// Browser build: transcription with speaker labels in one Gemini
+  /// request (gemini_direct_import.dart); null elsewhere.
+  final GeminiDirectImport? _direct;
 
   final MeetingRepository _meetings;
   final PostProcessor _post;
@@ -212,8 +218,12 @@ class RecordingImporter {
 
       final settings = await _settings.load();
       // Fail early (no meeting created) when the speech models are missing
-      // or the cloud key is not set.
-      await _engines.ensureReady(SessionEngineRequest.fromSettings(settings));
+      // or the cloud key is not set — unless the direct Gemini path of the
+      // browser build can take the file (checked again after decoding).
+      final direct = _direct;
+      if (direct == null || !await direct.isAvailable()) {
+        await _engines.ensureReady(SessionEngineRequest.fromSettings(settings));
+      }
       token.throwIfCancelled();
 
       final audio = await _decoder.open(request.path, container);
@@ -329,6 +339,33 @@ class RecordingImporter {
       token.throwIfCancelled();
 
       transcribing = true;
+      final direct = _direct;
+      if (direct != null) {
+        final n = await direct.transcribe(
+          id,
+          wavPath,
+          durationMs,
+          onProgress: (f) => report(
+            ImportStage.transcribing,
+            kDecodeProgressShare + (1 - kDecodeProgressShare) * f,
+            IS.transcribing((f * 100).round()),
+          ),
+        );
+        if (n != null) {
+          if (!settings.keepAudio) {
+            await _meetings.setAudioPath(id, null);
+            await _deleteQuietly(wavPath);
+          }
+          return ImportOutcome(
+            meetingId: id,
+            durationMs: durationMs,
+            segments: n,
+            failedSegments: 0,
+            container: container,
+          );
+        }
+        await _engines.ensureReady(SessionEngineRequest.fromSettings(settings));
+      }
       final report0 = await _post.reprocessFromAudio(
         id,
         isCancelled: () => token.isCancelled,

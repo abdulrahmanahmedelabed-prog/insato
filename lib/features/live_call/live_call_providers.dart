@@ -14,7 +14,6 @@
 //       log «stop», speaker refinement, minutes with the selected engine.
 
 import 'dart:async';
-import 'dart:io' show File, Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,6 +26,7 @@ import '../../core/models.dart';
 import '../../data/secure_settings.dart';
 import '../../diarization/speaker_tracker.dart';
 import '../../diarization/vector_math.dart' show isUsableEmbedding;
+import '../../platform/io.dart' show File, Platform;
 import '../../session/meeting_session_controller.dart';
 import '../../session/providers.dart';
 import '../multi_device/multi_device_providers.dart'

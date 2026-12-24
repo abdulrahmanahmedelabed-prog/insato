@@ -4,7 +4,6 @@
 // [decodeMeetingPackageInBackground]).
 
 import 'dart:convert';
-import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -14,6 +13,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import '../../core/models.dart';
 import 'package_crypto.dart';
 import 'package_format.dart';
+import '../../platform/isolates.dart';
 
 /// Lower-case hex SHA-256 of [bytes].
 String sha256Hex(List<int> bytes) => crypto.sha256.convert(bytes).toString();
@@ -293,7 +293,7 @@ Future<Uint8List> encodeMeetingPackageInBackground(
   MeetingPackage package, {
   String? password,
   int kdfIterations = kPackageKdfIterations,
-}) => Isolate.run(
+}) => runIsolated(
   () => encodeMeetingPackage(
     package,
     password: password,
@@ -306,7 +306,7 @@ Future<Uint8List> encodeMeetingPackageInBackground(
 Future<MeetingPackage> decodeMeetingPackageInBackground(
   Uint8List bytes, {
   String? password,
-}) => Isolate.run(
+}) => runIsolated(
   () => decodeMeetingPackage(bytes, password: password),
   debugName: 'insato-package-decode',
 );

@@ -200,6 +200,44 @@
   بأسماء الجهازين ووقتي البدء والإيقاف. من زر «مكالمة إنصاتو الحية» أعلى قائمة
   الاجتماعات؛ الإعداد في «الإعدادات ← إعدادات المكالمة الحية».
 
+## نسخة المتصفح والجوال (الويب)
+
+إنصاتو يعمل أيضاً في متصفح الجوال والحاسوب دون تثبيت:
+**https://abdulrahmanahmedelabed-prog.github.io/insato/app/**
+(صفحة التعريف تبقى على `/insato/`). صُمِّمت النسخة أولاً للجوال (Chrome على
+Android وSafari على iPhone) بالتخطيط نفسه: شريط التنقل السفلي وعمود واحد.
+
+**التثبيت على الشاشة الرئيسية:** Android: زر «تثبيت» في الشريط الذي يظهر أعلى
+الصفحة (أو قائمة Chrome ← «تثبيت التطبيق»). iPhone: زر المشاركة في Safari ←
+«إضافة إلى الشاشة الرئيسية». بعد الزيارة الأولى تفتح الواجهة دون إنترنت
+(التفريغ وكتابة المحضر يحتاجان الإنترنت دائماً لأنهما سحابيان).
+
+**ما يعمل في المتصفح:**
+- تسجيل اجتماع من ميكروفون الجوال/الحاسوب (يلزم HTTPS وإذن الميكروفون)، مع كشف
+  الكلام على الجهاز (Silero VAD عبر WebAssembly) والتفريغ عبر **Gemini** أو
+  **Groq Whisper** المجانيين، ثم المحضر الكامل.
+- **استيراد ملف صوت أو فيديو** (MP3، M4A، WAV، OGG، WebM، MP4…): يفكّه المتصفح
+  نفسه، ثم يفرّغه Gemini **بطلب واحد سريع مع تمييز المتحدثين** (حتى 15 دقيقة؛
+  الأطول يمرّ بالمسار العادي دون فصل المتحدثين).
+- **من رابط:** روابط يوتيوب العامة (يفرّغها Gemini مباشرة)، وروابط الملفات
+  المباشرة إن سمح موقعها بالتنزيل من صفحات أخرى (CORS).
+- المحضر الرسمي، المهام، الرموز، التناقضات، «اسأل»، التصدير إلى Word وPDF
+  وMarkdown (يُنزَّل الملف عبر المتصفح)، الطباعة، حزمة الاجتماع، المكالمة الحية.
+- كل البيانات تبقى في تخزين المتصفح لهذا الموقع (قاعدة SQLite عبر WebAssembly
+  وملفات التسجيل في IndexedDB).
+
+**ما لا يتوفر في المتصفح ولماذا:**
+- التفريغ على الجهاز (Whisper): النماذج مئات الميغابايت وتجمّد الصفحة.
+- بصمات الصوت والتعرّف على الأشخاص عبر الاجتماعات: مكتبة sherpa-onnx للمتصفح
+  لا توفّر استخراج البصمة بعد؛ يُعتمد على تسميات Gemini في الاستيراد.
+- صوت النظام في Windows، روبوت الاجتماع، Phone Link، استضافة عدة أجهزة على
+  الشبكة المحلية (لا تستطيع صفحة الويب فتح خادم)، ومحرك المحضر المحلي (GGUF).
+
+**تنبيهات الجوال:** يوقف المتصفح الميكروفون إذا قُفلت الشاشة أو انتقلت إلى تطبيق
+آخر (خصوصاً Safari على iPhone)؛ يطلب إنصاتو إبقاء الشاشة مضاءة أثناء التسجيل
+(Wake Lock) ويعرض تنبيهاً بذلك. قد يحذف متصفح الجوال بيانات المواقع عند امتلاء
+الذاكرة؛ يطلب إنصاتو التخزين الدائم، ومع ذلك صدِّر الاجتماعات المهمة.
+
 ## البنية باختصار
 
 ```
@@ -538,6 +576,51 @@ through Microsoft Edge. Joins can be scheduled while the app is open. See
   (ongoing notification on Android); the call log keeps both device names
   and start/stop. Entry: the call button above the meetings list; settings
   under Settings → live call.
+
+## Web & mobile browser version
+
+Insato also runs in a phone or desktop browser, no install needed:
+**https://abdulrahmanahmedelabed-prog.github.io/insato/app/** (the landing
+page stays at `/insato/`). It is mobile-first (Android Chrome, iPhone
+Safari) with the phone layout: bottom navigation bar, single column.
+
+**Install to the home screen:** Android — the «تثبيت» button of the banner
+at the top (or Chrome menu → Install app); iPhone — Safari Share → Add to
+Home Screen. After the first visit the UI opens offline (transcription and
+minutes always need the internet: they are cloud engines).
+
+**Works in the browser:**
+- Recording from the phone / computer microphone (HTTPS + microphone
+  permission), on-device voice activity detection (Silero VAD in
+  WebAssembly) and transcription with the free **Gemini** or **Groq
+  Whisper** engines, then full minutes.
+- **Importing an audio or video file** (MP3, M4A, WAV, OGG, WebM, MP4, …):
+  decoded by the browser itself (Web Audio), then transcribed by Gemini in
+  **one fast request with speaker labels** (up to 15 minutes; longer files
+  use the regular path without speaker separation).
+- **From a link:** public YouTube links (Gemini transcribes them directly),
+  and direct file links when the site allows cross-origin downloads (CORS).
+- Official minutes, tasks, codes, contradictions, Ask, export to Word / PDF /
+  Markdown (downloaded by the browser), printing, meeting packages, live
+  call.
+- All data stays in this site's browser storage (SQLite in WebAssembly via
+  drift; recordings in IndexedDB).
+
+**Not available in the browser, and why:**
+- On-device transcription (Whisper): models of hundreds of MB would freeze
+  the page.
+- Voiceprints / recognising people across meetings: sherpa-onnx's
+  WebAssembly build has no speaker-embedding API yet; imports rely on
+  Gemini's speaker labels.
+- Windows system audio, the meeting bot, Phone Link, multi-device hosting on
+  the LAN (a web page cannot open a server socket) and the on-device GGUF
+  minutes engine.
+
+**Mobile caveats:** browsers stop the microphone when the screen locks or
+you switch apps (Safari on iPhone in particular); Insato requests a screen
+wake lock while recording and shows a warning. Mobile browsers may evict
+site data under storage pressure; Insato asks for persistent storage, but
+export important meetings.
 
 ## Architecture summary
 

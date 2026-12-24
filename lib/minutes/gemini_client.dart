@@ -33,12 +33,12 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show IOException;
 import 'dart:math' as math;
 
 import 'package:http/http.dart' as http;
 
 import '../core/errors.dart';
+import '../platform/io.dart' show IOException;
 import 'http_support.dart' show RetryDelay, SseParser, parseRetryAfter;
 import 'minutes_backend.dart';
 

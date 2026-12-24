@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<!-- No dir="rtl" here: Flutter lays out RTL itself, and a document-level
+     direction shifts its accessibility (semantics) overlay. -->
+<html lang="ar">
+<head>
+  <!-- Replaced by `flutter build web --base-href /insato/app/`. -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="إنصاتو — محاضر اجتماعات عربية بالذكاء الاصطناعي، في المتصفح.">
+  <!-- Mobile first: the app covers the whole screen (cut-outs, home
+       indicator) and keeps its content clear with SafeArea. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0A4A2D">
+  <meta name="color-scheme" content="light">
+
+  <!-- Installable web app (Android Chrome, iPhone Safari) -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="إنصاتو">
+  <meta name="application-name" content="إنصاتو">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+
+  <title>إنصاتو</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #F5FAF7; }
+    /* Loading screen, shown until Flutter draws its first frame. */
+    #insato-loading {
+      position: fixed; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 20px;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right)
+               env(safe-area-inset-bottom) env(safe-area-inset-left);
+      font-family: "Noto Naskh Arabic", "Segoe UI", Tahoma, sans-serif;
+      color: #0A4A2D; direction: rtl; text-align: center;
+    }
+    #insato-loading img { width: 96px; height: 96px; border-radius: 22px; }
+    #insato-loading .bar {
+      width: 140px; height: 4px; border-radius: 2px; overflow: hidden;
+      background: #D6E9DE;
+    }
+    #insato-loading .bar::after {
+      content: ""; display: block; width: 40%; height: 100%;
+      background: #16804F; animation: insato-slide 1.1s ease-in-out infinite;
+    }
+    @keyframes insato-slide {
+      0% { transform: translateX(260%); } 100% { transform: translateX(-100%); }
+    }
+    /* "Add to home screen" hint (Android: install prompt; iOS: Share). */
+    #insato-install {
+      position: fixed; z-index: 2147483647; direction: rtl;
+      top: calc(env(safe-area-inset-top) + 8px);
+      left: calc(env(safe-area-inset-left) + 8px);
+      right: calc(env(safe-area-inset-right) + 8px);
+      max-width: 520px; margin: 0 auto; box-sizing: border-box;
+      display: none; align-items: center; gap: 8px; padding: 10px 12px;
+      border-radius: 16px; background: #0A4A2D; color: #fff;
+      box-shadow: 0 6px 24px rgba(0,0,0,.25);
+      font: 15px/1.5 "Noto Naskh Arabic", "Segoe UI", Tahoma, sans-serif;
+    }
+    #insato-install.show { display: flex; }
+    #insato-install span { flex: 1; }
+    #insato-install button {
+      min-width: 48px; min-height: 48px; border: 0; border-radius: 12px;
+      font: inherit; cursor: pointer; padding: 0 14px;
+    }
+    #insato-install .go { background: #E2AA4E; color: #1d1d1d; font-weight: 700; }
+    #insato-install .close { background: transparent; color: #fff; font-size: 22px; }
+  </style>
+</head>
+<body>
+  <div id="insato-loading" role="status" aria-live="polite">
+    <img src="icons/Icon-192.png" alt="">
+    <div style="font-size:22px;font-weight:700">إنصاتو</div>
+    <div class="bar" aria-hidden="true"></div>
+    <div style="font-size:14px;opacity:.75">جارٍ التحميل…</div>
+  </div>
+
+  <div id="insato-install" role="dialog" aria-label="أضف إلى الشاشة الرئيسية">
+    <span id="insato-install-text">أضف إنصاتو إلى الشاشة الرئيسية ليفتح كتطبيق.</span>
+    <button class="go" id="insato-install-go" type="button">تثبيت</button>
+    <button class="close" id="insato-install-close" type="button" aria-label="إغلاق">×</button>
+  </div>
+
+  <script>
+    (function () {
+      // Remove the loading screen once Flutter has drawn.
+      window.addEventListener('flutter-first-frame', function () {
+        var l = document.getElementById('insato-loading');
+        if (l) l.remove();
+        setTimeout(maybeShowInstallHint, 4000);
+      });
+
+      // Offline after the first visit: our own small service worker.
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('sw.js').catch(function () {});
+        });
+      }
+
+      // "Add to home screen" hint.
+      var KEY = 'insato.installHintDismissed';
+      var deferred = null;
+      var standalone = window.matchMedia('(display-mode: standalone)').matches ||
+          window.navigator.standalone === true;
+      var ua = navigator.userAgent || '';
+      var isIos = /iPad|iPhone|iPod/.test(ua) ||
+          (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      var box = document.getElementById('insato-install');
+      var go = document.getElementById('insato-install-go');
+      function dismissed() {
+        try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; }
+      }
+      function hide(remember) {
+        box.classList.remove('show');
+        if (remember) { try { localStorage.setItem(KEY, '1'); } catch (e) {} }
+      }
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        deferred = e;
+      });
+      window.addEventListener('appinstalled', function () { hide(true); });
+      function maybeShowInstallHint() {
+        if (standalone || dismissed()) return;
+        if (deferred) {
+          go.style.display = '';
+          box.classList.add('show');
+        } else if (isIos) {
+          document.getElementById('insato-install-text').textContent =
+              'لتثبيت إنصاتو: اضغط زر المشاركة ⬆︎ في Safari ثم «إضافة إلى الشاشة الرئيسية».';
+          go.style.display = 'none';
+          box.classList.add('show');
+        }
+      }
+      window.addEventListener('beforeinstallprompt', function () {
+        if (!document.getElementById('insato-loading')) maybeShowInstallHint();
+      });
+      go.addEventListener('click', function () {
+        if (!deferred) return;
+        deferred.prompt();
+        deferred.userChoice.finally(function () { deferred = null; hide(true); });
+      });
+      document.getElementById('insato-install-close')
+          .addEventListener('click', function () { hide(true); });
+    })();
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

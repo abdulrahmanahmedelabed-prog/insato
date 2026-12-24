@@ -11,11 +11,11 @@
 // [minutesEngineFactoryProvider], [minutesBackendFactoryProvider],
 // [secureSettingsProvider].
 
-import 'dart:io';
+import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../core/interfaces.dart';
 import '../data/repositories.dart';
@@ -39,6 +39,9 @@ import '../minutes/export_service.dart';
 import '../minutes/minutes_backend.dart';
 import '../minutes/minutes_generator.dart';
 import '../minutes/minutes_prompt.dart';
+import '../platform/io.dart';
+import '../platform/path_provider.dart';
+import '../speech/model_catalog.dart';
 import '../speech/model_manager.dart';
 import 'meeting_session_controller.dart';
 import 'minutes_engines.dart';
@@ -256,6 +259,13 @@ final modelManagerProvider = FutureProvider<ModelManager>((ref) async {
   final manager = ModelManager(dir);
   ref.onDispose(manager.dispose);
   await manager.refresh();
+  // Browser: the only on-device model (the 0.6 MB VAD, served by the site
+  // itself) is installed automatically, so recording works right away.
+  if (kIsWeb && !manager.isReady(ModelCatalog.sileroVad.id)) {
+    unawaited(
+      manager.download(ModelCatalog.sileroVad.id).catchError((Object _) {}),
+    );
+  }
   return manager;
 });
 

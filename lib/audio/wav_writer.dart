@@ -8,11 +8,11 @@
 // fix such a file afterwards from its actual length.
 
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../core/models.dart';
+import '../platform/io.dart';
 import 'pcm.dart';
 
 /// Size of the canonical PCM WAV header written by [WavWriter].

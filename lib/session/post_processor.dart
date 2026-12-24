@@ -25,7 +25,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -53,6 +52,7 @@ import '../features/speaker_separation/speaker_separation_settings.dart'
     show calibrationForEmbeddings;
 import '../diarization/speaker_tracker.dart';
 import '../diarization/vector_math.dart';
+import '../platform/io.dart';
 import '../speech/arabic_dialects.dart' show ArabicDialect;
 import '../speech/asr_outcome.dart';
 import '../speech/dialect_correction.dart' show DialectCorrector;

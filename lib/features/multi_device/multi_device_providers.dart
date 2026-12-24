@@ -11,7 +11,6 @@
 // drop for up to three minutes.
 
 import 'dart:async';
-import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart' show SecretKeyData;
@@ -19,6 +18,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/errors.dart';
+import '../../platform/io.dart' show Platform;
 import '../../session/meeting_session_controller.dart';
 import '../../session/providers.dart';
 import '../voice/device_aware_audio_source.dart'

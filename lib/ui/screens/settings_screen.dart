@@ -9,11 +9,13 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/errors.dart';
 import '../../data/secure_settings.dart';
+import '../../platform/web_support.dart';
 import '../../features/speaker_separation/speaker_separation_widgets.dart'
     show SpeakerModelTile;
 import '../../features/consistency/consistency.dart'
@@ -158,19 +160,21 @@ class SettingsScreen extends ConsumerWidget {
                   Text(AsrS.geminiSetupHint, style: muted),
                 const SizedBox(height: 8),
               ],
-              _WhisperChoice(
-                selected: s.whisperModelId,
-                onSelect: (id) =>
-                    _save(context, () => store.setWhisperModelId(id)),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: s.fastLiveDrafts,
-                onChanged: (v) =>
-                    _save(context, () => store.setFastLiveDrafts(v)),
-                title: const Text(AsrS.fastDrafts),
-                subtitle: const Text(AsrS.fastDraftsHelper),
-              ),
+              if (!kIsWeb) ...[
+                _WhisperChoice(
+                  selected: s.whisperModelId,
+                  onSelect: (id) =>
+                      _save(context, () => store.setWhisperModelId(id)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: s.fastLiveDrafts,
+                  onChanged: (v) =>
+                      _save(context, () => store.setFastLiveDrafts(v)),
+                  title: const Text(AsrS.fastDrafts),
+                  subtitle: const Text(AsrS.fastDraftsHelper),
+                ),
+              ],
               const SizedBox(height: 8),
               Text(AsrS.languagesTitle, style: theme.textTheme.titleSmall),
               const SizedBox(height: 4),
@@ -236,12 +240,16 @@ class SettingsScreen extends ConsumerWidget {
                 S.sectionSpeakers,
                 icon: Icons.record_voice_over_rounded,
               ),
-              ThresholdSlider(
-                value: s.matchThreshold,
-                onChanged: (v) =>
-                    _save(context, () => store.setMatchThreshold(v)),
-              ),
-              const SpeakerModelTile(),
+              if (kIsWeb)
+                Text(kWebVoiceprintsAr, style: muted)
+              else ...[
+                ThresholdSlider(
+                  value: s.matchThreshold,
+                  onChanged: (v) =>
+                      _save(context, () => store.setMatchThreshold(v)),
+                ),
+                const SpeakerModelTile(),
+              ],
 
               // ---------------------------------------------------- Models
               const SectionHeader(S.sectionModels, icon: Icons.memory_rounded),
@@ -266,6 +274,17 @@ class SettingsScreen extends ConsumerWidget {
                   child: Text(S.privacyBody, style: theme.textTheme.bodyMedium),
                 ),
               ),
+              if (kIsWeb)
+                Card(
+                  key: const ValueKey('web-storage-notice'),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      kWebStorageNoticeAr,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ),
+                ),
 
               // ----------------------------------------------------- About
               const SectionHeader(S.sectionAbout, icon: Icons.info_outline),
@@ -970,6 +989,8 @@ class _AsrEngineChoice extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     const options = [
+      // Browser: no on-device Whisper (see platform/web_support.dart).
+      if (!kIsWeb)
       (AppSettingsData.asrLocal, AsrS.engineLocal, AsrS.engineLocalNote,
           Icons.phone_android_rounded),
       (AppSettingsData.asrCloud, AsrS.engineGroq, AsrS.engineGroqNote,
@@ -979,6 +1000,14 @@ class _AsrEngineChoice extends StatelessWidget {
     ];
     return Column(
       children: [
+        if (kIsWeb)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              kWebOnDeviceAsrAr,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
         for (final (value, title, note, icon) in options)
           Card(
             child: ListTile(

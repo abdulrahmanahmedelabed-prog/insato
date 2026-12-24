@@ -636,6 +636,44 @@ loses the side attribution; a call is not combined with a multi-device hub.
   (`MinutesArtifactsWriter`).
 * The user can regenerate minutes after renaming speakers.
 
+## Web build (browser / phone PWA)
+
+The same codebase compiles to the web (`flutter build web --release
+--base-href /insato/app/ --no-web-resources-cdn`), published on GitHub Pages
+at `/insato/app/` by `.github/workflows/pages.yml` (landing page at
+`/insato/`). Mobile-first PWA: `web/manifest.json` (standalone, `dir: rtl`,
+`lang: ar`, maskable icons rendered from `assets/brand`), `web/index.html`
+(RTL loading screen, `viewport-fit=cover`, iOS meta tags, install hint via
+`beforeinstallprompt` / Safari instructions) and `web/sw.js` (network-first
+service worker with cache fallback, so the shell opens offline).
+
+| Concern | Native | Web |
+|---|---|---|
+| `dart:io` | `dart:io` | `lib/platform/io.dart` exports `dart:io` natively and `io_web.dart` on the web: `File`, `Directory`, `RandomAccessFile`, `IOSink`, `Platform` (all `is*` false), a browser `WebSocket`, and stubs (`Process`, `HttpServer`, `NetworkInterface`) that throw `UnsupportedError`. Files live in an in-memory file system persisted to IndexedDB (`insato-files`) in 1 MiB chunks; only dirty chunks are rewritten, `/tmp` is not persisted; `navigator.storage.persist()` is requested |
+| path_provider | plugin | `lib/platform/path_provider.dart` → fixed virtual dirs `/insato/{documents,support,cache}`, `/tmp/insato` |
+| Isolates | `Isolate.run`, worker isolate | `lib/platform/isolates.dart` runs inline; `ProcessingIsolate._inline` runs the engines on the page thread with the same ordering / error semantics |
+| Database | drift native SQLite | drift `WasmDatabase` (`web/sqlite3.wasm` from sqlite3 3.9.1, `web/drift_worker.js` from drift 2.35.4); OPFS where available, else IndexedDB (GitHub Pages cannot send COOP/COEP headers, so usually `sharedIndexedDb`) |
+| API keys | flutter_secure_storage (Keychain / Keystore / DPAPI) | flutter_secure_storage web (WebCrypto-encrypted values in localStorage; the key is in the same origin, so this is not real protection — said in Settings → Privacy) |
+| Microphone | `record` PCM16 stream | `record_web` PCM16 stream through its AudioWorklet (resampled to 16 kHz; `PcmStreamConverter` still converts whatever format is delivered); wakelock_plus keeps the screen on |
+| VAD | sherpa-onnx FFI | sherpa-onnx WebAssembly (`sherpa_onnx_web` assets); `speech/sherpa_runtime_web.dart` loads the module and copies the model from the virtual file system into Emscripten's FS. The model is served by the site (`web/models/silero_vad.onnx`, fetched at build time by `tools/fetch_web_models.sh`, because GitHub release downloads send no CORS headers) and installed automatically |
+| ASR | Whisper on-device, Groq, Gemini | Gemini (default) or Groq only; `asrLocal` maps to Gemini; Whisper hidden (`ModelCatalog.webModels` = VAD only) |
+| Voiceprints | sherpa-onnx speaker embeddings | none (`NoVoiceprintEmbedder`: the WASM build has no embedding API). Imports ≤ 15 min use `GeminiDirectImport` (one inline 8 kHz request with speaker labels) |
+| Import decoding | MethodChannel decoders | Web Audio `decodeAudioData` in an `OfflineAudioContext` at 16 kHz (`web_audio_decoder.dart`), also for the audio track of MP4 / WebM video |
+| Files out | share sheet / exports folder | browser download (`platform/browser_download.dart`) |
+| Playback | `DeviceFileSource` | `BytesSource` from the virtual file system (`platform/audio_source.dart`) |
+| Hidden | — | meeting bot, multi-device host/guest, Windows system audio / Phone Link, local GGUF engine, Whisper models, voiceprint settings |
+
+CORS: `generativelanguage.googleapis.com` answers browser preflights for any
+origin (checked from the build environment); Groq's OpenAI-compatible API is
+used from browsers by its own SDK, but could not be checked from the build
+environment. A local Ollama / LM Studio server must allow the Pages origin
+(`OLLAMA_ORIGINS`). Direct file links in «من رابط» usually fail (sites send
+no CORS headers); YouTube links work because Gemini fetches them.
+
+Tests: `test/platform/web_support_test.dart` (VM: native behaviour is
+unchanged) and `test/platform/web_io_test.dart` (`flutter test --platform
+chrome`: the virtual file system).
+
 ## Privacy
 
 * Recordings, transcripts and voiceprints are stored only on device (cloud

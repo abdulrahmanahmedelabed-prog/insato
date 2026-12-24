@@ -4,7 +4,6 @@
 // opened from other apps. Arabic, RTL.
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/errors.dart';
 import '../../core/models.dart';
 import '../../core/time_format.dart';
+import '../../platform/io.dart';
 import '../../session/providers.dart';
 import '../../ui/format.dart' show ltrIsolate;
 import '../../ui/navigation.dart' show openMeeting;

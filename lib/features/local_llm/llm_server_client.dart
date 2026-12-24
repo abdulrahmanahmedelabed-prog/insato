@@ -15,13 +15,13 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show SocketException;
 
 import 'package:http/http.dart' as http;
 
 import '../../core/errors.dart';
 import '../../data/secure_settings.dart';
 import '../../minutes/http_support.dart' show parseRetryAfter;
+import '../../platform/io.dart' show SocketException;
 import 'llm_generator.dart';
 import 'strings.dart';
 

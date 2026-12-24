@@ -2,8 +2,6 @@
 // the file and merge_planner.dart for the merge rules).
 
 import 'dart:convert';
-import 'dart:io';
-import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -17,12 +15,14 @@ import '../../data/database.dart';
 import '../../data/meeting_package_store.dart';
 import '../../data/repositories.dart';
 import '../../data/secure_settings.dart';
+import '../../platform/io.dart';
 import 'merge_planner.dart';
 import 'package_audio.dart';
 import 'package_codec.dart';
 import 'package_crypto.dart' show kPackageKdfIterations;
 import 'package_format.dart';
 import 'strings.dart';
+import '../../platform/isolates.dart';
 
 const Uuid _uuid = Uuid();
 
@@ -759,7 +759,7 @@ class MeetingPackageService {
 final Stopwatch _monotonic = Stopwatch()..start();
 
 Future<T> _isolated<A, T>(Future<T> Function(A) f, A arg, String name) =>
-    Isolate.run(() => f(arg), debugName: name);
+    runIsolated(() => f(arg), debugName: name);
 
 Future<Map<String, double>> _snrTask(
   (String, List<(String, int, int)>) args,

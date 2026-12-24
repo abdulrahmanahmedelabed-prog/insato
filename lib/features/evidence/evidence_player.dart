@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../platform/audio_source.dart';
 
 /// Plays one local audio file with seeking, pause and speed control.
 abstract class EvidenceAudioPlayer {
@@ -57,7 +58,7 @@ class AudioplayersEvidencePlayer implements EvidenceAudioPlayer {
       await _player.setReleaseMode(ReleaseMode.stop);
       _configured = true;
     }
-    await _player.setSource(DeviceFileSource(path, mimeType: 'audio/wav'));
+    await _player.setSource(await localAudioSource(path));
   }
 
   @override

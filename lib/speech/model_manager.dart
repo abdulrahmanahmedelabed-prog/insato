@@ -12,8 +12,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:archive/archive_io.dart';
@@ -22,7 +20,10 @@ import 'package:path/path.dart' as p;
 
 import '../core/errors.dart';
 import '../core/interfaces.dart';
+import '../platform/io.dart';
 import 'model_catalog.dart';
+import '../platform/isolates.dart';
+import '../platform/web_support.dart';
 
 /// Thrown (as the error of [ModelManager.download]) when a download was
 /// cancelled with [ModelManager.cancel] or [ModelManager.delete].
@@ -110,8 +111,13 @@ class ModelManager {
   }
 
   /// True when [modelId] is installed and verified.
-  bool isReady(String modelId) =>
-      stateOf(modelId).status == ModelStatus.ready;
+  ///
+  /// In the browser, models the web build does not offer (Whisper) are
+  /// simply not ready instead of unknown.
+  bool isReady(String modelId) {
+    if (kIsWebBuild && !_catalog.any((m) => m.id == modelId)) return false;
+    return stateOf(modelId).status == ModelStatus.ready;
+  }
 
   /// True while [modelId] is being downloaded / installed.
   bool isDownloading(String modelId) => _active.containsKey(modelId);
@@ -180,7 +186,7 @@ class ModelManager {
   }
 
   static Future<List<String>> _listFiles(String dir) =>
-      Isolate.run(() => listModelFilesSync(dir));
+      runIsolated(() => listModelFilesSync(dir));
 
   // -------------------------------------------------------------------------
   // Download / install
@@ -345,7 +351,7 @@ class ModelManager {
       return; // Already complete (e.g. extraction failed previously).
     }
 
-    final req = http.AbortableRequest('GET', Uri.parse(spec.url),
+    final req = http.AbortableRequest('GET', Uri.parse(spec.downloadUrl),
         abortTrigger: token.aborted);
     req.headers['Accept-Encoding'] = 'identity';
     if (existing > 0) {
@@ -400,7 +406,7 @@ class ModelManager {
       await _drain(resp);
       throw ModelException(
         'تعذّر تنزيل النموذج من الخادم (رمز $status).',
-        debugDetails: 'GET ${spec.url} -> $status',
+        debugDetails: 'GET ${spec.downloadUrl} -> $status',
       );
     }
     if (total != null && meta?.total != total) {
@@ -486,7 +492,7 @@ class ModelManager {
     String outDir,
     List<String>? include,
   ) {
-    return Isolate.run(
+    return runIsolated(
         () => extractTarBz2Sync(archivePath, outDir, includeGlobs: include));
   }
 

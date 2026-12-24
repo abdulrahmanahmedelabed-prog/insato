@@ -15,7 +15,7 @@ import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 import '../core/errors.dart';
 import '../core/interfaces.dart';
 import '../core/models.dart';
-import 'sherpa_asr_engine.dart' show ensureSherpaBindings;
+import 'sherpa_runtime.dart';
 
 /// Tuning of [VadSegmenter]. Defaults are tuned for meetings.
 class VadSegmenterConfig {
@@ -136,7 +136,7 @@ class VadSegmenter implements SpeechSegmenter {
     if (_vad != null) return;
     if (_disposed) throw StateError('VadSegmenter disposed');
     try {
-      ensureSherpaBindings();
+      await prepareSherpaModel(modelPath);
       final vadConfig = sherpa.VadModelConfig(
         sileroVad: sherpa.SileroVadModelConfig(
           model: modelPath,

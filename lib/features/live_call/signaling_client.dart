@@ -7,10 +7,10 @@
 // Pure Dart + dart:io.
 
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../../platform/io.dart';
 import '../multi_device/secure_channel.dart'
     show SecureChannel, kPhaseHandshake, kPhaseSession, secureRandomBytes;
 import 'call_code.dart';

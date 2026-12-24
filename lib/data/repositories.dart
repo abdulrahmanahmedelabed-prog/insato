@@ -6,7 +6,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -16,6 +15,7 @@ import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../core/models.dart';
+import '../platform/io.dart';
 import 'database.dart';
 import 'meeting_package_store.dart' show MeetingPackageStore;
 

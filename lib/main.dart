@@ -3,7 +3,6 @@
 // connection, crash recovery of interrupted meetings, and the provider scope.
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +15,8 @@ import 'app.dart';
 import 'core/time_format.dart';
 import 'data/database.dart';
 import 'data/repositories.dart';
+import 'platform/io.dart';
+import 'platform/web_support.dart';
 import 'session/providers.dart';
 
 Future<void> main() async {
@@ -25,8 +26,11 @@ Future<void> main() async {
   // Required by flutter_foreground_task 11 before any service interaction
   // (pure Dart: a named isolate port, harmless on platforms without the
   // foreground service).
-  FlutterForegroundTask.initCommunicationPort();
+  if (!kIsWeb) FlutterForegroundTask.initCommunicationPort();
   LicenseRegistry.addLicense(bundledFontLicenses);
+
+  // Web: the index of the files kept in browser storage (no-op elsewhere).
+  await initPlatformStorage();
 
   // One database connection for the whole app.
   final paths = AppPaths();
@@ -71,8 +75,10 @@ Stream<LicenseEntry> bundledFontLicenses() async* {
 /// with other apps, often synced to OneDrive); data v1 left in Documents is
 /// moved there first. If that move failed, the old location is used so no
 /// data ever appears lost.
+///
+/// Web: drift's WebAssembly SQLite in browser storage ([AppDatabase.new]).
 Future<AppDatabase> openAppDatabase(AppPaths paths) async {
-  if (!Platform.isWindows) return AppDatabase();
+  if (kIsWeb || !Platform.isWindows) return AppDatabase();
   var dir = await paths.databaseDir();
   try {
     await paths.migrateLegacyWindowsData();

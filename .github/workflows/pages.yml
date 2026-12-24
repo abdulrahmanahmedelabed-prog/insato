@@ -1,13 +1,28 @@
-name: Landing page
+name: Pages (landing page + web app)
 
-# Publishes site/index.html to GitHub Pages.
+# Publishes one GitHub Pages site:
+#   /insato/      the landing page, site/index.html of branch claude/katib-v1
+#   /insato/app/  the Flutter web app, built from branch claude/insato-v1.2
+#                 with --base-href /insato/app/
+#
+# Both branches are checked out explicitly by name, so this file works the
+# same whichever of the two branches triggered it.
 # One-time setup by the repository owner: Settings → Pages → Build and
-# deployment → Source: "GitHub Actions".
+# deployment → Source: "GitHub Actions" (and, if the github-pages
+# environment restricts deployment branches, allow both branches).
 
 on:
   push:
-    branches: [main, claude/katib-v1]
-    paths: ['site/**', '.github/workflows/pages.yml']
+    branches: [main, claude/katib-v1, claude/insato-v1.2]
+    paths:
+      - 'site/**'
+      - 'lib/**'
+      - 'web/**'
+      - 'assets/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - 'tools/fetch_web_models.sh'
+      - '.github/workflows/pages.yml'
   workflow_dispatch:
 
 permissions:
@@ -19,17 +34,55 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+env:
+  FLUTTER_VERSION: "3.50.0"
+  SITE_BRANCH: claude/katib-v1
+  APP_BRANCH: claude/insato-v1.2
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v5
+      - name: Checkout landing page (${{ env.SITE_BRANCH }})
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SITE_BRANCH }}
+          path: site-src
 
-      - name: Build page
+      - name: Checkout web app (${{ env.APP_BRANCH }})
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.APP_BRANCH }}
+          path: app-src
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Build web app
+        working-directory: app-src
+        shell: bash
         run: |
+          set -euo pipefail
+          flutter config --enable-web
+          flutter pub get
+          # The VAD model the app serves itself (GitHub release downloads
+          # have no CORS headers, so the browser cannot fetch them).
+          bash tools/fetch_web_models.sh web
+          flutter build web --release --base-href /insato/app/ \
+            --no-web-resources-cdn --no-wasm-dry-run
+
+      - name: Assemble site
+        shell: bash
+        run: |
+          set -euo pipefail
           mkdir -p _site
           {
             echo '<!doctype html>'
@@ -40,11 +93,13 @@ jobs:
             echo '<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>'
             echo '</head>'
             echo '<body>'
-            cat site/index.html
+            cat site-src/site/index.html
             echo '</body>'
             echo '</html>'
           } > _site/index.html
+          cp -R app-src/build/web _site/app
           touch _site/.nojekyll
+          du -sh _site _site/app
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

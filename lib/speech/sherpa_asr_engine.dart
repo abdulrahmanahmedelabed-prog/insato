@@ -4,7 +4,6 @@
 // (audio preparation, Whisper language tags, hallucination filter) which is
 // unit-tested without the native library.
 
-import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -14,6 +13,7 @@ import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 import '../core/errors.dart';
 import '../core/interfaces.dart';
 import '../core/models.dart';
+import '../platform/io.dart' show Platform;
 import 'language_policy.dart';
 import 'model_catalog.dart';
 

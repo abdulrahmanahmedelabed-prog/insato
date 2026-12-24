@@ -79,3 +79,42 @@ jobs:
           name: coverage-lcov
           path: coverage/lcov.info
           retention-days: 14
+
+  web:
+    name: Web build & browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: |
+          flutter config --enable-web
+          flutter pub get
+
+      - name: Browser tests (virtual file system)
+        # Chrome is preinstalled on the GitHub Ubuntu runners.
+        run: flutter test --platform chrome test/platform/web_io_test.dart
+
+      - name: Build web app (GitHub Pages path)
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/fetch_web_models.sh web
+          flutter build web --release --base-href /insato/app/ \
+            --no-web-resources-cdn --no-wasm-dry-run
+
+      - name: Upload web build
+        uses: actions/upload-artifact@v4
+        with:
+          name: insato-web
+          path: build/web
+          retention-days: 7

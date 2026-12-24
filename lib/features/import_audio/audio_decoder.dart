@@ -26,7 +26,6 @@
 // decoder for the codec), `not_found`, `io`, `decode`.
 
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
@@ -35,6 +34,7 @@ import '../../audio/pcm.dart';
 import '../../audio/wav_writer.dart';
 import '../../core/errors.dart';
 import '../../core/models.dart' show kSampleRate;
+import '../../platform/io.dart';
 import 'audio_formats.dart';
 import 'strings.dart';
 

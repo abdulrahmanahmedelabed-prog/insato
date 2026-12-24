@@ -2,16 +2,18 @@
 // meeting → output, or (files) download → recording import.
 
 import 'dart:async';
-import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../../core/errors.dart';
 import '../../core/models.dart';
 import '../../minutes/gemini_client.dart';
+import '../../platform/io.dart';
+import '../../platform/path_provider.dart';
+import '../../platform/web_support.dart';
 import '../../session/providers.dart';
 import '../import_audio/import_controller.dart';
 import '../import_audio/recording_importer.dart';
@@ -291,7 +293,12 @@ class LinkImportController extends Notifier<LinkJobState> {
     } on DownloadCancelled {
       _set(const LinkJobState(phase: LinkPhase.cancelled, statusAr: LS.cancelled));
     } on DownloadException catch (e) {
-      _set(LinkJobState(phase: LinkPhase.failed, errorAr: e.messageAr));
+      // Browser: most sites do not allow other pages to download their
+      // files (CORS), which looks like a network error.
+      final msg = kIsWeb && e.messageAr == LS.downloadNetwork
+          ? kWebLinkDownloadAr
+          : e.messageAr;
+      _set(LinkJobState(phase: LinkPhase.failed, errorAr: msg));
     } on FileSystemException {
       _set(const LinkJobState(phase: LinkPhase.failed, errorAr: LS.downloadNetwork));
     } finally {

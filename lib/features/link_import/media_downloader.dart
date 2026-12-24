@@ -3,12 +3,12 @@
 // picked file (import_audio) and deleted afterwards.
 
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import '../../platform/io.dart';
 import '../import_audio/audio_formats.dart';
 import 'strings.dart';
 

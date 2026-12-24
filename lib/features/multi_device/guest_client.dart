@@ -6,7 +6,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart' show SecretKeyData;
@@ -15,6 +14,8 @@ import 'clock_sync.dart';
 import 'fusion_engine.dart' show GuestAudioFrame;
 import 'protocol.dart';
 import 'secure_channel.dart';
+
+import '../../platform/io.dart';
 
 /// Why joining failed.
 enum JoinFailure {

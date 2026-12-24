@@ -20,10 +20,11 @@
 // still have to wrap.
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../platform/io.dart';
 
 /// One file received from another app.
 class SharedAudioFile {

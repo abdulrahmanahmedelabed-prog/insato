@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../core/errors.dart';
+import '../platform/web_support.dart';
 import '../speech/arabic_dialects.dart' show ArabicDialect;
 import '../speech/language_policy.dart'
     show encodeSpokenLanguages, parseSpokenLanguages;
@@ -174,7 +175,7 @@ class SecureSettings {
 class AppSettingsData {
   /// Creates a snapshot; every field defaults to the app default.
   const AppSettingsData({
-    this.asrEngine = asrLocal,
+    this.asrEngine = defaultAsrEngine,
     this.whisperModelId = defaultWhisperModelId,
     this.spokenLanguages = defaultSpokenLanguages,
     this.meetingDialect = defaultMeetingDialect,
@@ -213,6 +214,11 @@ class AppSettingsData {
 
   /// Allowed [asrEngine] values.
   static const List<String> asrEngines = [asrLocal, asrCloud, asrGemini];
+
+  /// Default [asrEngine]: on-device on Android / iOS / Windows; Gemini in
+  /// the browser, where on-device Whisper is not offered
+  /// (see platform/web_support.dart).
+  static const String defaultAsrEngine = kIsWebBuild ? asrGemini : asrLocal;
 
   /// Default spoken languages of a meeting (owner decision: Arabic first).
   static const List<String> defaultSpokenLanguages = ['ar'];
@@ -583,7 +589,12 @@ class AppSettingsData {
     final threshold = double.tryParse(m[AppSettings.kMatchThreshold] ?? '');
     final server = normalizeServerUrl(m[AppSettings.kServerUrl]);
     return AppSettingsData(
-      asrEngine: choice(AppSettings.kAsrEngine, asrEngines, asrLocal),
+      asrEngine: switch (
+          choice(AppSettings.kAsrEngine, asrEngines, defaultAsrEngine)) {
+        // The browser build has no on-device Whisper.
+        asrLocal when kIsWebBuild => asrGemini,
+        final v => v,
+      },
       whisperModelId:
           nonEmpty(AppSettings.kWhisperModelId, defaultWhisperModelId),
       spokenLanguages: spokenLanguagesFrom(m),

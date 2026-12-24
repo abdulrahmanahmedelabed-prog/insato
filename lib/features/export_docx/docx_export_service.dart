@@ -3,10 +3,10 @@
 // text summary as the body, so mail apps open a ready-to-send message.
 
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' show Rect;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
@@ -15,6 +15,8 @@ import '../../core/models.dart';
 import '../../core/time_format.dart';
 import '../../data/repositories.dart';
 import '../../minutes/export_service.dart';
+import '../../platform/browser_download.dart';
+import '../../platform/io.dart';
 import '../../session/providers.dart';
 import '../../ui/services/share_gateway.dart' show ShareOutcome;
 import '../official/official_document.dart';
@@ -260,6 +262,11 @@ class DocxExportService {
     required String body,
     Rect? origin,
   }) async {
+    // Browser: the file is downloaded (nothing is kept in the app).
+    if (kIsWeb &&
+        await downloadInBrowser(bytes, fileName: fileName, mimeType: mimeType)) {
+      return const ShareOutcome(shared: true);
+    }
     final dir = _isMobile ? await _shareTempDir() : await _exportsDir();
     await Directory(dir).create(recursive: true);
     final path = p.join(dir, fileName);

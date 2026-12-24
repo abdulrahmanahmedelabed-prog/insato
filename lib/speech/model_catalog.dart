@@ -5,7 +5,8 @@
 // This file has no FFI / Flutter dependencies so it can be used from any
 // isolate and from plain unit tests.
 
-import 'dart:io';
+import '../platform/io.dart';
+import '../platform/web_support.dart';
 
 import 'package:path/path.dart' as p;
 
@@ -73,6 +74,12 @@ class ModelSpec {
 
   /// File name of the downloaded artefact (last URL path segment).
   String get fileName => Uri.parse(url).pathSegments.last;
+
+  /// Where the model is downloaded from: [url] on Android, iOS and Windows;
+  /// in the browser the copy the site serves next to the app
+  /// (`<app>/models/<fileName>`, see tools/fetch_web_models.sh), because
+  /// GitHub release downloads send no CORS headers.
+  String get downloadUrl => kIsWebBuild ? webModelUrl(fileName) : url;
 
   @override
   String toString() => 'ModelSpec($id)';
@@ -166,7 +173,8 @@ abstract final class ModelCatalog {
         'والاجتماعات القادمة.',
     kind: ModelKind.speaker,
     // The upstream release tag really is spelled "recongition".
-    url: '$kSherpaReleaseBase/speaker-recongition-models/'
+    url:
+        '$kSherpaReleaseBase/speaker-recongition-models/'
         'wespeaker_en_voxceleb_resnet34_LM.onnx',
     approxSizeMb: 27,
     archive: false,
@@ -180,7 +188,8 @@ abstract final class ModelCatalog {
     displayNameAr: 'بصمة الصوت (3D-Speaker ERes2Net)',
     descriptionAr: 'نموذج بديل لاستخراج البصمة الصوتية.',
     kind: ModelKind.speaker,
-    url: '$kSherpaReleaseBase/speaker-recongition-models/'
+    url:
+        '$kSherpaReleaseBase/speaker-recongition-models/'
         '3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx',
     approxSizeMb: 38,
     archive: false,
@@ -199,15 +208,26 @@ abstract final class ModelCatalog {
         'نموذج مدرَّب على أصوات أكثر من 200 ألف متحدث بلغات متعددة، '
         'يفصل بين الأصوات المتقاربة أفضل في التسجيلات المختلطة.',
     kind: ModelKind.speaker,
-    url: '$kSherpaReleaseBase/speaker-recongition-models/'
+    url:
+        '$kSherpaReleaseBase/speaker-recongition-models/'
         '3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx',
     approxSizeMb: 28,
     archive: false,
     requiredFiles: ['*.onnx'],
   );
 
-  /// Every model, in display order.
-  static const List<ModelSpec> all = [
+  /// Every model the platform can use, in display order. The browser build
+  /// offers only the VAD, which runs in WebAssembly ([webModels]);
+  /// transcription there uses the cloud engines.
+  static List<ModelSpec> get all => kIsWebBuild ? webModels : allNative;
+
+  /// Models of the browser build (served by the site itself): only the
+  /// voice activity detector. sherpa-onnx's WebAssembly build has no
+  /// speaker-embedding API, and Whisper models are too large for a page.
+  static const List<ModelSpec> webModels = [sileroVad];
+
+  /// Every model of the native apps, in display order.
+  static const List<ModelSpec> allNative = [
     sileroVad,
     whisperTurbo,
     whisperMedium,
@@ -223,7 +243,7 @@ abstract final class ModelCatalog {
 
   /// The model with [id], or null.
   static ModelSpec? tryById(String id) {
-    for (final m in all) {
+    for (final m in allNative) {
       if (m.id == id) return m;
     }
     return null;
@@ -235,7 +255,7 @@ abstract final class ModelCatalog {
 
   /// The recommended model of [kind].
   static ModelSpec recommendedFor(ModelKind kind) =>
-      all.firstWhere((m) => m.kind == kind && m.recommended);
+      allNative.firstWhere((m) => m.kind == kind && m.recommended);
 }
 
 // ---------------------------------------------------------------------------
@@ -366,7 +386,8 @@ WhisperModelPaths? resolveWhisperFiles(Iterable<String> paths) {
   final list = paths.toList(growable: false);
   final encoder = pickBestMatch(list, '*-encoder*.onnx');
   final decoder = pickBestMatch(list, '*-decoder*.onnx');
-  final tokens = pickBestMatch(list, '*-tokens.txt', preferInt8: false) ??
+  final tokens =
+      pickBestMatch(list, '*-tokens.txt', preferInt8: false) ??
       pickBestMatch(list, '*tokens*.txt', preferInt8: false);
   if (encoder == null || decoder == null || tokens == null) return null;
   return WhisperModelPaths(encoder: encoder, decoder: decoder, tokens: tokens);
@@ -401,11 +422,23 @@ List<String> listModelFilesSync(String dir) {
     if (e is! File) continue;
     if (p.basename(e.path).startsWith('.')) continue;
     try {
-      if (e.lengthSync() > 0) out.add(p.absolute(e.path));
+      // Web: package:path uses URL style there; paths are already absolute.
+      if (e.lengthSync() > 0) {
+        out.add(kIsWebBuild ? e.path : p.absolute(e.path));
+      }
     } on FileSystemException {
       // Unreadable entry: treat as missing.
     }
   }
   out.sort();
   return out;
+}
+
+/// URL of a model file served by the web app (`models/<fileName>` next to
+/// `index.html`), resolved against the page address.
+String webModelUrl(String fileName) {
+  final base = Uri.base;
+  // Drop the hash route; keep the app's directory.
+  final dir = base.replace(fragment: '', query: '').resolve('.');
+  return dir.resolve('models/$fileName').toString();
 }

@@ -20,12 +20,13 @@
 // (`--remote-debugging-port=0`, read back from `DevToolsActivePort`).
 
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
 import 'cdp.dart';
+
+import '../../platform/io.dart';
 
 /// Why the browser could not be started.
 enum BotBrowserFailure {

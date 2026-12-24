@@ -4,13 +4,15 @@
 // listener that offers files shared to the app by other apps.
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:path/path.dart' as p;
 
+import '../../platform/io.dart';
+import '../../platform/path_provider.dart';
 import '../../ui/navigation.dart';
 import '../../ui/widgets/common.dart';
 import 'audio_formats.dart';
@@ -82,12 +84,25 @@ Future<bool> _isInAppCache(String path) async {
 Future<PickedAudio?> _pickWithFileSelector() async {
   final f = await fs.openFile(acceptedTypeGroups: const [kAudioTypeGroup]);
   if (f == null) return null;
+  if (kIsWeb) {
+    // Browser: the picked file is only a blob; copy it into the app's
+    // browser file system (temporary, deleted after the import).
+    final dir = await getTemporaryDirectory();
+    final copy = File(p.join(dir.path, 'import', _safeName(f.name)));
+    await copy.writeAsBytes(await f.readAsBytes());
+    return PickedAudio(path: copy.path, name: f.name, temporaryCopy: true);
+  }
   final mobile = Platform.isAndroid || Platform.isIOS;
   return PickedAudio(
     path: f.path,
     name: f.name,
     temporaryCopy: mobile && await _isInAppCache(f.path),
   );
+}
+
+String _safeName(String name) {
+  final s = name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
+  return s.isEmpty ? 'audio' : s;
 }
 
 /// The file chooser (overridable in tests).

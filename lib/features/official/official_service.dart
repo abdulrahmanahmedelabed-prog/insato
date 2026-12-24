@@ -4,7 +4,6 @@
 // new versions after approval, signatures, and the files of the entity
 // (logo, uploaded Word templates).
 
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -15,6 +14,7 @@ import '../../core/models.dart';
 import '../../data/official_repository.dart';
 import '../../data/repositories.dart';
 import '../../minutes/minutes_prompt.dart' show speakerStats;
+import '../../platform/io.dart';
 import '../../session/providers.dart'
     show
         appPathsProvider,

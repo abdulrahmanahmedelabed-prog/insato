@@ -6,6 +6,7 @@ import '../../features/content_types/content_type_widgets.dart'
 import '../../features/link_import/link_import_ui.dart'
     show LinkImportButton, LinkImportProgressCard, linkImportFlow;
 import '../../features/link_import/strings.dart' show LS;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -449,6 +450,13 @@ class _MeetingSourcesActions extends ConsumerWidget {
   /// collapse into one menu.
   static const double wideEnough = 660;
 
+  /// Sources the browser build cannot offer (see platform/web_support.dart).
+  static const Set<String> _notOnWeb = {
+    'meeting-bot',
+    'multi-device-host',
+    'multi-device-guest',
+  };
+
   static final List<_SourceEntry> _entries = [
     _SourceEntry(
       'import',
@@ -509,10 +517,12 @@ class _MeetingSourcesActions extends ConsumerWidget {
           ImportRecordingButton(),
           LinkImportButton(),
           MeetingPackageImportButton(),
-          MeetingBotButton(),
+          // Browser: no meeting bot (needs a local Chrome and system audio)
+          // and no multi-device (a page cannot open a server socket).
+          if (!kIsWeb) MeetingBotButton(),
           PhoneCallMenuButton(),
           LiveCallMenuButton(),
-          MultiDeviceMenuButton(),
+          if (!kIsWeb) MultiDeviceMenuButton(),
         ],
       );
     }
@@ -523,6 +533,7 @@ class _MeetingSourcesActions extends ConsumerWidget {
       onSelected: (e) => e.run(context, ref),
       itemBuilder: (_) => [
         for (final e in _entries)
+          if (!kIsWeb || !_notOnWeb.contains(e.id))
           PopupMenuItem(
             key: ValueKey('source-${e.id}'),
             value: e,

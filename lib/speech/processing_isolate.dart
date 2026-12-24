@@ -23,6 +23,7 @@ import 'dart:typed_data';
 import '../core/errors.dart';
 import '../core/interfaces.dart';
 import '../core/models.dart';
+import '../platform/web_support.dart';
 import 'model_catalog.dart';
 import 'sherpa_asr_engine.dart';
 import 'sherpa_speaker_embedder.dart';
@@ -118,8 +119,15 @@ class ProcessingIsolateConfig {
 }
 
 /// Default engine factory: sherpa-onnx Whisper + speaker embedder.
+///
+/// Web: no on-device engines exist (see platform/web_support.dart); the
+/// worker only passes segments through, without voiceprints.
 Future<WorkerEngines> createSherpaWorkerEngines(
     ProcessingIsolateConfig config) async {
+  if (kIsWebBuild) {
+    if (config.runAsr) throw const ModelException(kWebOnDeviceAsrAr);
+    return const WorkerEngines(asr: null, embedder: NoVoiceprintEmbedder());
+  }
   ensureSherpaBindings();
   AsrEngine? asr;
   if (config.runAsr) {
@@ -152,13 +160,30 @@ Future<WorkerEngines> createSherpaWorkerEngines(
 /// [SpeakerEmbedder]. Segments are processed one at a time in the order
 /// [process] was called; failures complete the returned future with a
 /// [InsatoException].
+///
+/// Web: dart2js has no isolates, so the engines run on the page's thread
+/// ([ProcessingIsolate._inline]) with the same ordering and error
+/// semantics.
 class ProcessingIsolate {
   ProcessingIsolate._(
-      this._port, this._errorPort, this._exitPort, this.config);
+      ReceivePort port, ReceivePort errorPort, ReceivePort exitPort, this.config)
+      : _port = port,
+        _errorPort = errorPort,
+        _exitPort = exitPort,
+        _inlineEngines = null;
 
-  final ReceivePort _port;
-  final ReceivePort _errorPort;
-  final ReceivePort _exitPort;
+  ProcessingIsolate._inline(this.config, WorkerEngines engines)
+      : _inlineEngines = engines {
+    _dimension = engines.embedder.dimension;
+  }
+
+  late final ReceivePort _port;
+  late final ReceivePort _errorPort;
+  late final ReceivePort _exitPort;
+
+  /// The engines when running on the calling thread (web), else null.
+  final WorkerEngines? _inlineEngines;
+  Future<void> _inlineTail = Future<void>.value();
 
   /// Configuration the worker was started with.
   final ProcessingIsolateConfig config;
@@ -221,6 +246,9 @@ class ProcessingIsolate {
   ) async {
     while (_pendingShutdowns.isNotEmpty) {
       await Future.wait(_pendingShutdowns.toList());
+    }
+    if (kIsWebBuild) {
+      return ProcessingIsolate._inline(config, await factory(config));
     }
     final port = ReceivePort('insato-processing');
     final errorPort = ReceivePort();
@@ -340,6 +368,25 @@ class ProcessingIsolate {
     final id = _nextId++;
     final pending = _Pending(segment.index, segment.startMs, segment.endMs);
     _pending[id] = pending;
+    final inline = _inlineEngines;
+    if (inline != null) {
+      _inlineTail = _inlineTail.then((_) async {
+        if (!_pending.containsKey(id)) return; // failed by dispose
+        try {
+          final r = await _processSegment(inline, config, segment,
+              languageHint: languageHint, embed: embed);
+          _pending.remove(id);
+          if (!pending.completer.isCompleted) pending.completer.complete(r);
+        } catch (e, st) {
+          _pending.remove(id);
+          if (!pending.completer.isCompleted) {
+            pending.completer
+                .completeError(decodeWorkerError(encodeWorkerError(e, st)));
+          }
+        }
+      });
+      return pending.completer.future;
+    }
     final s = segment.samples;
     _toWorker.send({
       'type': 'process',
@@ -378,6 +425,29 @@ class ProcessingIsolate {
   }
 
   Future<void> _shutdown(bool drain) async {
+    final inline = _inlineEngines;
+    if (inline != null) {
+      if (drain) {
+        await _inlineTail;
+      } else {
+        _failAll(const AsrException('تم إيقاف المعالجة.'));
+        await _inlineTail;
+      }
+      _dead = true;
+      _failAll(const AsrException('تم إيقاف المعالجة.'));
+      try {
+        await inline.asr?.dispose();
+      } catch (_) {
+        // Best effort.
+      }
+      try {
+        await inline.embedder.dispose();
+      } catch (_) {
+        // Best effort.
+      }
+      if (!_disposedSignal.isCompleted) _disposedSignal.complete();
+      return;
+    }
     if (!_dead) {
       _toWorker.send({'type': 'dispose', 'drain': drain});
       // No timeout: the worker reaches shutdown() as soon as the segment it
@@ -582,4 +652,60 @@ Future<Map<String, Object?>> _processOne(
   } catch (e, st) {
     return {'type': 'error', 'id': id, ...encodeWorkerError(e, st)};
   }
+}
+
+/// Processes one segment on the calling thread (web, see
+/// [ProcessingIsolate._inline]); same results as the worker isolate.
+Future<ProcessedSegment> _processSegment(
+  WorkerEngines engines,
+  ProcessingIsolateConfig config,
+  SpeechSegment segment, {
+  String? languageHint,
+  bool embed = true,
+}) async {
+  var asr = const AsrResult(text: '');
+  final engine = engines.asr;
+  if (engine != null) {
+    asr = await engine.transcribe(segment,
+        languageHint: languageHint ?? config.languageHint);
+  }
+  Float32List? embedding;
+  String? embeddingError;
+  if (embed) {
+    try {
+      embedding = await engines.embedder.embed(segment.samples);
+    } on InsatoException catch (e) {
+      embeddingError = e.messageAr;
+    } catch (_) {
+      embeddingError = 'تعذّر استخراج البصمة الصوتية لهذا المقطع.';
+    }
+  }
+  return ProcessedSegment(
+    index: segment.index,
+    startMs: segment.startMs,
+    endMs: segment.endMs,
+    asr: asr,
+    embedding: embedding,
+    embeddingErrorAr: embeddingError,
+  );
+}
+
+/// [SpeakerEmbedder] of the browser build: sherpa-onnx's WebAssembly build
+/// has no speaker-embedding API, so segments carry no voiceprint (speakers
+/// come from Gemini's labels where available).
+class NoVoiceprintEmbedder implements SpeakerEmbedder {
+  /// Creates the embedder.
+  const NoVoiceprintEmbedder();
+
+  @override
+  int get dimension => 0;
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<Float32List?> embed(Float32List samples) async => null;
+
+  @override
+  Future<void> dispose() async {}
 }

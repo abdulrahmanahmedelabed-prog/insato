@@ -8,7 +8,6 @@
 // to the segment; the transcript and the engine's findings are never
 // rewritten as fact.
 
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -20,6 +19,7 @@ import '../../core/errors.dart';
 import '../../core/models.dart';
 import '../../data/repositories.dart';
 import '../../data/secure_settings.dart';
+import '../../platform/io.dart';
 import '../../session/meeting_session_controller.dart';
 import '../../session/providers.dart';
 import '../../ui/strings_ar.dart';

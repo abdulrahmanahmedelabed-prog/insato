@@ -32,7 +32,6 @@
 // [kSampleRate] mono.
 
 import 'dart:async';
-import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -42,6 +41,7 @@ import 'package:record/record.dart';
 
 import '../core/errors.dart';
 import '../core/models.dart';
+import '../platform/io.dart' show Platform;
 import 'pcm.dart';
 import 'wav_writer.dart';
 

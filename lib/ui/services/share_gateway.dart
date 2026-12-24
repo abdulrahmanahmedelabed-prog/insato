@@ -2,15 +2,17 @@
 // testable without the share_plus and printing plugins.
 
 import 'dart:async';
-import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../platform/browser_download.dart';
+import '../../platform/io.dart';
+import '../../platform/path_provider.dart';
 import '../../session/providers.dart';
 
 /// Result of a share action.
@@ -157,6 +159,11 @@ class DefaultShareGateway implements ShareGateway {
     String? subject,
     Rect? origin,
   }) async {
+    // Browser: the file is downloaded (nothing is kept in the app).
+    if (kIsWeb &&
+        await downloadInBrowser(bytes, fileName: fileName, mimeType: mimeType)) {
+      return const ShareOutcome(shared: true);
+    }
     await purgeStale();
     final dir = _isMobile ? await _shareTempDir() : await exportsDir();
     final path = p.join(dir, fileName);

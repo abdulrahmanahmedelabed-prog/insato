@@ -5,11 +5,11 @@
 // playing, the highlight follows the line being heard.
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
+import '../../platform/io.dart';
 import '../../session/providers.dart';
 import 'evidence_logic.dart';
 import 'evidence_player.dart';

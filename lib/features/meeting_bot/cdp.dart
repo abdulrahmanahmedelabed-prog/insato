@@ -6,7 +6,8 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+
+import '../../platform/io.dart';
 
 /// A text-frame transport (a WebSocket in production, a fake in tests).
 abstract class CdpSocket {

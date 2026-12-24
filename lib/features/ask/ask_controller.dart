@@ -8,7 +8,6 @@
 // notice was accepted, and nothing leaves the device with a local engine. The
 // conversation is kept in memory only (never written to disk).
 
-import 'dart:isolate';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -24,6 +23,7 @@ import 'ask_corpus.dart';
 import 'ask_prompt.dart';
 import 'ask_retrieval.dart';
 import 'strings.dart';
+import '../../platform/isolates.dart';
 
 // ---------------------------------------------------------------------------
 // Seams
@@ -96,7 +96,7 @@ Future<AskPackedContext> runAskRetrievalInBackground(AskRetrievalJob job) {
   if (job.corpusChars < kAskIsolateThresholdChars) {
     return Future.value(runAskRetrieval(job));
   }
-  return Isolate.run(() => runAskRetrieval(job));
+  return runIsolated(() => runAskRetrieval(job));
 }
 
 /// The retrieval runner.

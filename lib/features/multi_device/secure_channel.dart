@@ -29,12 +29,12 @@
 // code runs on Android, iOS, Windows and in tests).
 
 import 'dart:convert';
-import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:cryptography/dart.dart';
+import '../../platform/isolates.dart';
 
 /// PBKDF2 iterations of the pairing key.
 const int kPairingKdfIterations = 60000;
@@ -59,7 +59,7 @@ Future<SecretKeyData> derivePairingKey(
   int iterations = kPairingKdfIterations,
 }) async {
   if (iterations > 1000) {
-    final bytes = await Isolate.run(
+    final bytes = await runIsolated(
       () => _derive(code, iterations),
       debugName: 'insato-pairing-key',
     );

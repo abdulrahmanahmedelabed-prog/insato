@@ -4,16 +4,16 @@
 // iOS "Open in Insato").
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:file_selector/file_selector.dart' as fs;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../../data/meeting_package_store.dart';
+import '../../platform/io.dart';
+import '../../platform/path_provider.dart';
 import '../../session/providers.dart';
 import '../../ui/screens/settings_screen.dart' show kAppVersion;
 import '../../ui/services/share_gateway.dart';
@@ -98,7 +98,8 @@ class DefaultPackageFiles implements PackageFiles {
 
   final ShareGateway _share;
 
-  static bool get _mobile => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+  // The browser downloads the file through the share gateway.
+  static bool get _mobile => kIsWeb || Platform.isAndroid || Platform.isIOS;
 
   static fs.XTypeGroup get _group {
     if (!kIsWeb && Platform.isAndroid) {

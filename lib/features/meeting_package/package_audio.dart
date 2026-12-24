@@ -20,13 +20,13 @@
 //
 // Pure Dart + dart:io; runs in a background isolate.
 
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../../audio/pcm.dart' show float32ToPcm16Bytes;
 import '../../audio/wav_writer.dart';
 import '../../core/models.dart' show kSampleRate;
+import '../../platform/io.dart';
 import '../multi_device/alignment.dart'
     show AlignmentTracker, envelope, estimateLag;
 

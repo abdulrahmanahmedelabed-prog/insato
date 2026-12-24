@@ -2,13 +2,12 @@
 // pairing code and the address, lists the joined devices, and starts the
 // meeting through the normal new-meeting flow (consent, context form).
 
-import 'dart:io' show Platform;
-
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../platform/io.dart' show Platform;
 import '../../session/providers.dart';
 import '../../ui/navigation.dart';
 import '../../ui/widgets/common.dart';

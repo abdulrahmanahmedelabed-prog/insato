@@ -219,6 +219,21 @@ Webex يفتح التطبيق متصفح Microsoft Edge (أو Chrome) مستقل
 * **التحقق من عدد المتحدثين عبر Gemini** (يدوي، بتأكيد في كل مرة): تُرسَل حتى
   12 دقيقة من التسجيل بجودة 8 كيلوهرتز إلى Gemini، ويُحفظ العدد فقط.
 
+### ك) نسخة المتصفح والجوال (الويب)
+
+في نسخة المتصفح (`/insato/app/`) لا يوجد خادم لإنصاتو: تُحفظ الاجتماعات
+والنصوص والمحاضر في قاعدة بيانات داخل تخزين المتصفح لهذا الموقع (SQLite عبر
+WebAssembly، في OPFS أو IndexedDB)، وتُحفظ التسجيلات والشعار والقوالب في
+IndexedDB، وتبقى على هذا الجهاز وهذا المتصفح فقط. مفاتيح Gemini وGroq تُحفظ في
+تخزين المتصفح مشفّرة بمفتاح موجود في المتصفح نفسه، وهذا **أقل حماية** من مخزن
+المفاتيح في الهاتف أو Windows؛ لا تستخدم نسخة المتصفح على جهاز مشترك. مسح بيانات
+الموقع يحذف كل شيء، وقد يحذف متصفح الجوال البيانات عند امتلاء الذاكرة (يطلب
+إنصاتو التخزين الدائم)؛ صدِّر الاجتماعات المهمة. ما يُرسل إلى Gemini أو Groq هو
+نفسه كما في التطبيق، مع فرق واحد: الملف المستورد (حتى 15 دقيقة) يُرسل صوته إلى
+Gemini بدقة 8 كيلوهرتز في طلب واحد ليفرّغه مع تمييز المتحدثين. لا تُستخدم ملفات
+تعريف ارتباط ولا أدوات تحليل؛ GitHub Pages يستضيف الملفات فقط وقد يسجّل عناوين IP
+في سجلاته.
+
 ## 3. الحماية والاحتفاظ والحذف
 
 - تُحفظ مفاتيح API في المخزن الآمن للنظام، لا في قاعدة بيانات التطبيق:
@@ -554,6 +569,22 @@ obtaining their consent as required by applicable law.
 * **Check the number of speakers with Gemini** (manual, confirmed each
   time): up to 12 minutes of the recording at 8 kHz are sent to Gemini; only
   the count is kept.
+
+### k) Browser / mobile web version
+
+The browser version (`/insato/app/`) has no Insato server: meetings,
+transcripts and minutes are kept in a database inside this site's browser
+storage (SQLite in WebAssembly, in OPFS or IndexedDB), recordings, logo and
+templates in IndexedDB, on this device and this browser only. Gemini / Groq
+keys are kept in browser storage, encrypted with a key that lives in the
+same browser — **weaker** than the phone / Windows key store; do not use the
+browser version on a shared device. Clearing the site's data deletes
+everything, and mobile browsers may evict it under storage pressure (Insato
+requests persistent storage); export important meetings. What is sent to
+Gemini or Groq is the same as in the app, with one difference: an imported
+file (up to 15 minutes) is sent to Gemini as 8 kHz audio in one request to be
+transcribed with speaker labels. No cookies, no analytics; GitHub Pages only
+hosts the files and may log IP addresses.
 
 ## 3. Security, retention and deletion
 

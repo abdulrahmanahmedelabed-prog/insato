@@ -15,13 +15,14 @@
 // which also removes the pre-merge recordings the snapshots keep.
 
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:path/path.dart' as p;
 
 import 'database.dart';
 import 'repositories.dart' show kVoiceprintLedgerKeyPrefix;
+
+import '../platform/io.dart';
 
 /// Settings key prefix of the undo stacks.
 const String kMeetingPackageUndoKeyPrefix = 'meeting_package_undo:';

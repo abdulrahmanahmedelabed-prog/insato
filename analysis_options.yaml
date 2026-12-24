@@ -22,6 +22,7 @@ analyzer:
     - android/**
     - ios/**
     - windows/**
+    - web/**
   errors:
     # These always indicate genuine defects; report them as errors.
     missing_required_param: error

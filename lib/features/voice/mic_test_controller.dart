@@ -3,24 +3,25 @@
 // Works before any model is downloaded (speech is found by energy).
 
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../../audio/audio_capture_service.dart'
     show AudioCaptureState, InputDevice;
 import '../../core/errors.dart';
 import '../../data/secure_settings.dart';
+import '../../platform/io.dart';
+import '../../platform/path_provider.dart';
 import '../../ui/strings_ar.dart';
 import 'audio_quality.dart';
 import 'enrollment_controller.dart' show meetingRecordingActiveProvider;
 import 'mic_capture.dart';
 import 'strings.dart';
 import 'voice_devices.dart';
+import '../../platform/audio_source.dart';
 
 /// Length of the test recording.
 const int kMicTestDurationMs = 5000;
@@ -51,7 +52,7 @@ class AudioplayersTestPlayback implements TestPlayback {
   @override
   Future<void> play(String path) async {
     await _player.stop();
-    await _player.play(DeviceFileSource(path, mimeType: 'audio/wav'));
+    await _player.play(await localAudioSource(path));
   }
 
   @override

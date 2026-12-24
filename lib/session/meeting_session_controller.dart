@@ -17,7 +17,8 @@
 // * [MeetingSessionController] – the Riverpod notifier the UI talks to.
 
 import 'dart:async';
-import 'dart:io';
+import '../platform/io.dart';
+import '../platform/web_support.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -761,6 +762,10 @@ List<String> requiredModelIds(
   bool Function(String modelId) isReady, {
   String? preferredSpeakerModel,
 }) {
+  // Browser: only the VAD runs on-device (WebAssembly); there is no
+  // on-device Whisper and no voice-embedding runtime (see
+  // platform/web_support.dart).
+  if (kIsWebBuild) return <String>[ModelCatalog.sileroVad.id];
   final ids = <String>[
     ModelCatalog.sileroVad.id,
     pickInstalledModelId(
@@ -872,7 +877,8 @@ class SherpaSessionEnginesFactory implements SessionEnginesFactory {
     final ids = requiredModelIds(request, mm.isReady,
         preferredSpeakerModel: await _safePreferredSpeaker());
     final vadPath = await mm.filePath(ids[0]);
-    final speakerPath = await mm.filePath(ids[1]);
+    // Web: no speaker model (the inline worker computes no voiceprints).
+    final speakerPath = kIsWebBuild ? '' : await mm.filePath(ids[1]);
     String? installedSelected() {
       final spec = ModelCatalog.tryById(request.whisperModelId);
       if (spec != null && spec.kind == ModelKind.asr && mm.isReady(spec.id)) {
@@ -995,7 +1001,7 @@ class SherpaSessionEnginesFactory implements SessionEnginesFactory {
         notices: notices.stream,
         finalTranscribers: finals,
         accurateModelId: accurateId,
-        speakerModelId: ids[1],
+        speakerModelId: kIsWebBuild ? null : ids[1],
         onDispose: notices.close,
       );
     } catch (e) {

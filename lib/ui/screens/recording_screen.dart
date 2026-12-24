@@ -9,6 +9,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -32,6 +34,7 @@ import '../../features/phone_call/phone_call_widgets.dart'
     show PhoneCallRecordingCard;
 import '../../features/voice/mic_settings.dart' show MicDeviceChip;
 import '../../features/voice/strings.dart' show VoiceStrings;
+import '../../platform/web_support.dart';
 import '../../session/meeting_session_controller.dart';
 import '../../session/providers.dart';
 import '../navigation.dart';
@@ -519,6 +522,19 @@ class _ControlPanel extends StatelessWidget {
               severity: BannerSeverity.warning,
               message: s.warningAr!,
               onDismiss: onDismissWarning,
+            ),
+            const SizedBox(height: 8),
+          ],
+          // Phone browsers stop the microphone when the page is hidden.
+          if (kIsWeb &&
+              (defaultTargetPlatform == TargetPlatform.iOS ||
+                  defaultTargetPlatform == TargetPlatform.android)) ...[
+            ErrorBanner(
+              key: const ValueKey('web-keep-open'),
+              severity: BannerSeverity.warning,
+              message: defaultTargetPlatform == TargetPlatform.iOS
+                  ? kWebKeepOpenIosAr
+                  : kWebKeepOpenAr,
             ),
             const SizedBox(height: 8),
           ],

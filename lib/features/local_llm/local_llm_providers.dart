@@ -1,12 +1,11 @@
 // Riverpod providers of the local minutes engines (F14): the GGUF model
 // manager, the shared on-device runtime pool and the server client factory.
 
-import 'dart:io' show Platform;
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/interfaces.dart' show ModelState;
+import '../../platform/io.dart' show Platform;
 import '../../session/providers.dart' show appPathsProvider;
 import '../../speech/model_manager.dart';
 import 'llama_runtime.dart';

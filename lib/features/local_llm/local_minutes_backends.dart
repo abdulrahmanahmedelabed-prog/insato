@@ -8,6 +8,7 @@
 // engine can run (model downloaded / server model chosen) and null before,
 // with an Arabic explanation.
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' show BuildContext, Widget;
 
@@ -47,8 +48,12 @@ class LocalMinutesBackendBuilder {
 /// llamadart, model chosen with `localLlmModelId` (null = the recommended
 /// model of the device class). [LocalMinutesBackendBuilder.build] returns
 /// null while that model is not downloaded.
+///
+/// Not offered in the browser build (multi-gigabyte models and a native
+/// llama.cpp runtime; see platform/web_support.dart).
 final localMinutesBackendBuilderProvider =
     Provider<LocalMinutesBackendBuilder?>((ref) {
+      if (kIsWeb) return null;
       final pool = ref.watch(localLlmPoolProvider);
       final desktop = ref.watch(localLlmIsDesktopProvider);
       return LocalMinutesBackendBuilder(

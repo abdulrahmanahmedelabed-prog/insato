@@ -621,7 +621,13 @@ class AppDatabase extends _$AppDatabase {
   /// on Windows the app opens it in a private local app-data folder with
   /// [AppDatabase.inDirectory] instead (see `openAppDatabase` in main.dart),
   /// because Documents is shared with other apps and often synced.
-  AppDatabase() : super(driftDatabase(name: 'insato'));
+  ///
+  /// Web: the same schema in the browser through drift's WebAssembly build
+  /// of SQLite (`web/sqlite3.wasm`, `web/drift_worker.js`), stored in the
+  /// browser's origin-private file system (OPFS) or IndexedDB — whatever
+  /// the browser supports best. The data never leaves the browser.
+  AppDatabase()
+      : super(driftDatabase(name: 'insato', web: insatoDriftWebOptions()));
 
   /// Opens `insato.sqlite` in the directory returned by [directory] on a
   /// background isolate. [tempDirectory] (SQLite's temporary files) defaults
@@ -806,3 +812,10 @@ Float32List? blobToFloat32(Uint8List? bytes) {
   }
   return out;
 }
+
+/// drift's web resources, served next to `index.html` (relative to the
+/// page's base href, e.g. `/insato/app/` on GitHub Pages).
+DriftWebOptions insatoDriftWebOptions() => DriftWebOptions(
+      sqlite3Wasm: Uri.parse('sqlite3.wasm'),
+      driftWorker: Uri.parse('drift_worker.js'),
+    );
